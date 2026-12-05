@@ -12,7 +12,7 @@ local Nova = (function()
               Dropdown (Multi optional), Textbox, Keybind, ColorPicker
     Window:   AddTab, Notify, SetTheme, SetVisible, Toggle, SaveConfig, LoadConfig, Destroy
     Themes:   Crimson, Nova, Ocean, Rose, Mint, Amber, Light  (Nova.ThemeNames), plus Nova:SetAccent(Color3)
-    Background: CreateWindow{ Background = "Collide" (default) | false, BgColors = {darkColor, lightColor} }
+    Background: CreateWindow{ Background = "Swirl" (default) | "Liquid" | "Collide" | false, BgColors = {darkColor, lightColor}, Glass = 0.3 (panel see-through) }
     Flags:    give an element a Flag = "name" and it is stored in Nova.Flags and saved by SaveConfig
 ]]
 
@@ -360,7 +360,7 @@ function Nova:CreateWindow(cfg)
 
 	-- animated "collision" background: two colours push into each other ----
 	local bgMode = cfg.Background
-	if bgMode == nil then bgMode = "Collide" end
+	if bgMode == nil then bgMode = "Swirl" end
 	if bgMode == "Collide" then
 		local c1 = cfg.BgColors and cfg.BgColors[1] or Color3.fromRGB(125, 8, 22)	  -- dark red
 		local c2 = cfg.BgColors and cfg.BgColors[2] or Color3.fromRGB(250, 246, 246)   -- white
@@ -450,6 +450,167 @@ function Nova:CreateWindow(cfg)
 				task.delay(0.65, function() sp:Destroy() end)
 			end
 		end))
+	elseif bgMode == "Liquid" then
+		local c1 = cfg.BgColors and cfg.BgColors[1] or Color3.fromRGB(125, 8, 22)	  -- dark red
+		local c2 = cfg.BgColors and cfg.BgColors[2] or Color3.fromRGB(250, 246, 246)   -- white
+		local bgClip = create("CanvasGroup", {
+			Name = "Background",
+			BackgroundTransparency = 1,
+			Size = UDim2.fromScale(1, 1),
+			GroupTransparency = cfg.BgTransparency or 0,
+			Parent = main,
+		}, { corner(10) })
+		create("Frame", {
+			Size = UDim2.fromScale(1, 1), BackgroundColor3 = c2, BorderSizePixel = 0, Parent = bgClip,
+		})
+
+		local N = 56
+		local back, front, lastY = {}, {}, {}
+		local backColor = c1:Lerp(c2, 0.45)
+		local foamColor = c1:Lerp(c2, 0.75)
+		for i = 1, N do
+			back[i] = create("Frame", {
+				AnchorPoint = Vector2.new(0, 1),
+				Position = UDim2.new((i - 1) / N, 0, 1, 0),
+				Size = UDim2.new(1 / N, 1, 0.5, 0),
+				BackgroundColor3 = backColor,
+				BorderSizePixel = 0,
+				ZIndex = 2,
+				Parent = bgClip,
+			})
+			front[i] = create("Frame", {
+				AnchorPoint = Vector2.new(0, 1),
+				Position = UDim2.new((i - 1) / N, 0, 1, 0),
+				Size = UDim2.new(1 / N, 1, 0.5, 0),
+				BackgroundColor3 = c1,
+				BorderSizePixel = 0,
+				ZIndex = 3,
+				Parent = bgClip,
+			}, {
+				create("Frame", {
+					Size = UDim2.new(1, 0, 0, 3),
+					BackgroundColor3 = foamColor,
+					BackgroundTransparency = 0.2,
+					BorderSizePixel = 0,
+				}),
+			})
+			lastY[i] = 0.5
+		end
+		-- depth: the lower part of the liquid is darker
+		create("Frame", {
+			Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0),
+			BorderSizePixel = 0, ZIndex = 4, Parent = bgClip,
+		}, {
+			create("UIGradient", {
+				Rotation = 90,
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1),
+					NumberSequenceKeypoint.new(0.6, 1),
+					NumberSequenceKeypoint.new(1, 0.4),
+				}),
+			}),
+		})
+
+		local t0, lastDrop = os.clock(), 0
+		table.insert(Window._conns, RunService.RenderStepped:Connect(function()
+			if not main.Visible then return end
+			local t = os.clock() - t0
+			local impact = (0.5 + 0.5 * math.sin(t * 1.1)) ^ 2	 -- the two liquids slam together
+			local amp = 0.55 + 0.9 * impact
+			local level = 0.5 + 0.1 * math.sin(t * 0.7)
+			for i = 1, N do
+				local x = (i - 0.5) / N * math.pi * 2
+				local yb = level + amp * (0.07 * math.sin(x * 1.3 + t * 1.2 + 1.0) + 0.04 * math.sin(x * 2.9 - t * 1.9))
+				local yf = level + amp * (0.09 * math.sin(x * 1.3 + t * 1.5) + 0.05 * math.sin(x * 2.7 - t * 2.3 + 1.2) + 0.025 * math.sin(x * 5 + t * 3.1))
+				back[i].Size = UDim2.new(1 / N, 1, math.clamp(1 - yb, 0, 1), 0)
+				front[i].Size = UDim2.new(1 / N, 1, math.clamp(1 - yf, 0, 1), 0)
+				lastY[i] = yf
+			end
+
+			-- droplets splash off the surface on hard impacts
+			if impact > 0.55 and t - lastDrop > 0.12 then
+				lastDrop = t
+				local i = math.random(1, N)
+				local x = (i - 0.5) / N
+				local y = lastY[i]
+				local drop = create("Frame", {
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.fromScale(x, y),
+					Size = UDim2.fromOffset(5, 5),
+					BackgroundColor3 = c1,
+					BorderSizePixel = 0,
+					ZIndex = 3,
+					Parent = bgClip,
+				}, { round() })
+				tween(drop, {
+					Position = UDim2.fromScale(x + (math.random() - 0.5) * 0.08, y - 0.12 - math.random() * 0.1),
+					Size = UDim2.fromOffset(1, 1),
+					BackgroundTransparency = 1,
+				}, 0.7, Enum.EasingStyle.Quad)
+				task.delay(0.75, function() drop:Destroy() end)
+			end
+		end))
+	elseif bgMode == "Swirl" then
+		local c1 = cfg.BgColors and cfg.BgColors[1] or Color3.fromRGB(125, 8, 22)	  -- dark red
+		local c2 = cfg.BgColors and cfg.BgColors[2] or Color3.fromRGB(250, 246, 246)   -- white
+		local bgClip = create("CanvasGroup", {
+			Name = "Background",
+			BackgroundTransparency = 1,
+			Size = UDim2.fromScale(1, 1),
+			GroupTransparency = cfg.BgTransparency or 0,
+			Parent = main,
+		}, { corner(10) })
+
+		-- big enough to cover the window at any rotation
+		local S = math.ceil(math.sqrt(W * W + H * H)) + 24
+
+		-- a "fan" of thin diameter bars, coloured like a conic gradient.
+		-- k must be even so opposite sides of each bar share the same colour.
+		local function fan(parent, n, k, phase)
+			local holder = create("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.5),
+				Size = UDim2.fromOffset(S, S),
+				BackgroundTransparency = 1,
+				Parent = parent,
+			})
+			local width = math.ceil(S * math.pi / (2 * n) * 1.8)
+			for i = 0, n - 1 do
+				local ang = i / n * 180
+				local a = math.clamp(0.5 + 0.75 * math.cos(math.rad(ang * k) + phase), 0, 1)
+				create("Frame", {
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.fromScale(0.5, 0.5),
+					Size = UDim2.fromOffset(width, S),
+					BackgroundColor3 = c1:Lerp(c2, a),
+					BorderSizePixel = 0,
+					Rotation = ang,
+					Parent = holder,
+				})
+			end
+			return holder
+		end
+
+		local scaleA = create("UIScale", {})
+		local holderA = fan(bgClip, 48, 2, 0)				 -- slow, clockwise
+		scaleA.Parent = holderA
+		local layerB = create("CanvasGroup", {				-- faster, counter-clockwise, see-through
+			BackgroundTransparency = 1,
+			Size = UDim2.fromScale(1, 1),
+			GroupTransparency = 0.5,
+			Parent = bgClip,
+		})
+		local holderB = fan(layerB, 48, 4, math.pi / 2)
+
+		local t0 = os.clock()
+		table.insert(Window._conns, RunService.RenderStepped:Connect(function()
+			if not main.Visible then return end
+			local t = os.clock() - t0
+			holderA.Rotation = t * 14
+			holderB.Rotation = -t * 23
+			layerB.GroupTransparency = 0.45 + 0.25 * math.sin(t * 0.8)
+			scaleA.Scale = 1 + 0.05 * math.sin(t * 0.6)
+		end))
 	end
 
 	-- topbar (transparent so the background shows through)
@@ -519,6 +680,7 @@ function Nova:CreateWindow(cfg)
 
 	-- body: glass cards floating over the animated background
 	local M = 8
+	local glass = cfg.Glass or 0.3
 	local body = create("Frame", {
 		Position = UDim2.fromOffset(0, TOP),
 		Size = UDim2.new(1, 0, 1, -TOP),
@@ -529,7 +691,7 @@ function Nova:CreateWindow(cfg)
 	local sidebar = create("ScrollingFrame", {
 		Position = UDim2.fromOffset(M, 0),
 		Size = UDim2.new(0, SIDE, 1, -M),
-		BackgroundTransparency = 0.1,
+		BackgroundTransparency = glass,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 0,
 		CanvasSize = UDim2.new(),
@@ -546,7 +708,7 @@ function Nova:CreateWindow(cfg)
 	local pages = create("Frame", {
 		Position = UDim2.fromOffset(SIDE + 2 * M, 0),
 		Size = UDim2.new(1, -(SIDE + 3 * M), 1, -M),
-		BackgroundTransparency = 0.1,
+		BackgroundTransparency = glass,
 		ClipsDescendants = true,
 		Parent = body,
 	}, { corner(8) })
