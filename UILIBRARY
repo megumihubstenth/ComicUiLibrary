@@ -13,7 +13,7 @@ local Nova = (function()
     Window:   AddTab, Notify, SetTheme, SetVisible, Toggle, SaveConfig, LoadConfig, Destroy
     Themes:   Crimson, Nova, Ocean, Rose, Mint, Amber, Light  (Nova.ThemeNames), plus Nova:SetAccent(Color3)
     Background: CreateWindow{ Background = "Swirl" (default) | "Liquid" | "Collide" | false, BgColors = {darkColor, lightColor}, Glass = 0.3 (panel see-through) }
-    Ocean theme: automatically swaps the background for an animated water scene
+    Ocean theme: automatically swaps the background for a real 3D water scene
     Flags:    give an element a Flag = "name" and it is stored in Nova.Flags and saved by SaveConfig
 ]]
 
@@ -619,13 +619,17 @@ function Nova:CreateWindow(cfg)
 		end))
 	end
 
-	-- OCEAN WATER BACKGROUND (fades in while the Ocean theme is active) -----
+	-- OCEAN WATER BACKGROUND: real 3D water in a ViewportFrame ----------------
+	-- (a perspective grid of tilted tiles, shaded per frame with fresnel,
+	--  sky reflection, sun glints, crest foam and distance fog)
 	local water
 	if cfg.Background ~= false and cfg.Background ~= "None" then
-		local deep = Color3.fromRGB(3, 18, 42)
-		local mid = Color3.fromRGB(10, 70, 125)
-		local shallow = Color3.fromRGB(40, 150, 200)
-		local foam = Color3.fromRGB(200, 240, 252)
+		local skyTop = Color3.fromRGB(36, 94, 170)
+		local horizon = Color3.fromRGB(178, 216, 234)
+		local deepCol = Color3.fromRGB(5, 34, 62)
+		local shallowCol = Color3.fromRGB(22, 118, 136)
+		local sunCol = Color3.fromRGB(255, 244, 214)
+		local foamCol = Color3.fromRGB(238, 248, 255)
 
 		water = create("CanvasGroup", {
 			Name = "WaterBackground",
@@ -635,117 +639,165 @@ function Nova:CreateWindow(cfg)
 			GroupTransparency = 1,
 			Visible = false,
 			Parent = main,
+		}, { corner(10) })
+
+		-- sky: gradient, sun and drifting clouds
+		create("Frame", {
+			Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1),
+			BorderSizePixel = 0, ZIndex = 1, Parent = water,
 		}, {
-			corner(10),
 			create("UIGradient", {
 				Rotation = 90,
-				Color = ColorSequence.new(shallow:Lerp(deep, 0.35), deep),
+				Color = ColorSequence.new({
+					ColorSequenceKeypoint.new(0, skyTop),
+					ColorSequenceKeypoint.new(0.38, horizon),
+					ColorSequenceKeypoint.new(1, horizon),
+				}),
 			}),
 		})
-
-		-- sunlight rays drifting through the water
-		local rays = {}
+		create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.67, 0.15),
+			Size = UDim2.fromOffset(220, 220), BackgroundColor3 = sunCol,
+			BackgroundTransparency = 0.88, BorderSizePixel = 0, ZIndex = 1, Parent = water,
+		}, { round() })
+		create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.67, 0.15),
+			Size = UDim2.fromOffset(90, 90), BackgroundColor3 = sunCol,
+			BackgroundTransparency = 0.6, BorderSizePixel = 0, ZIndex = 1, Parent = water,
+		}, { round() })
+		create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.67, 0.15),
+			Size = UDim2.fromOffset(26, 26), BackgroundColor3 = Color3.new(1, 1, 1),
+			BorderSizePixel = 0, ZIndex = 1, Parent = water,
+		}, { round() })
+		local clouds = {}
 		for i = 1, 3 do
-			rays[i] = create("Frame", {
-				AnchorPoint = Vector2.new(0.5, 0),
-				Position = UDim2.fromScale(0.2 + i * 0.2, -0.1),
-				Size = UDim2.new(0, 38 + i * 12, 1.7, 0),
+			clouds[i] = create("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.2 * i, 0.06 + 0.07 * i),
+				Size = UDim2.fromOffset(120 + 40 * i, 18 + 6 * i),
 				BackgroundColor3 = Color3.new(1, 1, 1),
-				BackgroundTransparency = 0.9,
-				BorderSizePixel = 0,
-				Rotation = 16,
-				ZIndex = 1,
-				Parent = water,
-			}, {
-				create("UIGradient", {
-					Rotation = 90,
-					Transparency = NumberSequence.new({
-						NumberSequenceKeypoint.new(0, 0.2),
-						NumberSequenceKeypoint.new(1, 1),
-					}),
-				}),
-			})
+				BackgroundTransparency = 0.7,
+				BorderSizePixel = 0, ZIndex = 1, Parent = water,
+			}, { round() })
 		end
 
-		-- three wave layers built from thin columns (back -> front)
-		local N = 40
-		local layers = {
-			{ color = shallow:Lerp(mid, 0.45), level = 0.40, amp = 0.045, f = 1.3, spd = 0.9, ph = 0.0, z = 2, foam = true },
-			{ color = mid, level = 0.50, amp = 0.055, f = 1.0, spd = -1.2, ph = 1.7, z = 3, foam = true },
-			{ color = deep:Lerp(mid, 0.4), level = 0.62, amp = 0.05, f = 1.6, spd = 1.5, ph = 3.1, z = 4, foam = false },
-		}
-		for _, L in ipairs(layers) do
-			L.cols = {}
-			for i = 1, N do
-				local col = create("Frame", {
-					AnchorPoint = Vector2.new(0, 1),
-					Position = UDim2.new((i - 1) / N, 0, 1, 0),
-					Size = UDim2.new(1 / N, 1, 0.5, 0),
-					BackgroundColor3 = L.color,
-					BackgroundTransparency = 0.08,
-					BorderSizePixel = 0,
-					ZIndex = L.z,
-					Parent = water,
+		-- the 3D scene
+		local vp = create("ViewportFrame", {
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			Ambient = Color3.new(1, 1, 1),       -- unlit: colours are shaded by hand below
+			LightColor = Color3.new(0, 0, 0),
+			ZIndex = 2,
+			Parent = water,
+		})
+		local camPos = Vector3.new(0, 7, 0)
+		local cam = create("Camera", { FieldOfView = 60, Parent = vp })
+		cam.CFrame = CFrame.lookAt(camPos, Vector3.new(0, 0, -50))
+		vp.CurrentCamera = cam
+
+		-- wave set (direction, wavelength, amplitude). speed follows deep-water physics.
+		local waves = {}
+		for _, w in ipairs({
+			{ 0.20, -1.00, 38, 0.95 },
+			{ -0.50, -1.00, 21, 0.48 },
+			{ 0.80, -0.60, 12, 0.24 },
+			{ -0.30, -1.00, 6.5, 0.10 },
+		}) do
+			local dir = Vector2.new(w[1], w[2]).Unit
+			local k = 2 * math.pi / w[3]
+			table.insert(waves, { x = dir.X, z = dir.Y, k = k, w = math.sqrt(9.8 * k) * 0.8, a = w[4] })
+		end
+		local maxH = 0
+		for _, w in ipairs(waves) do maxH += w.a end
+
+		-- perspective grid: rows get deeper and wider with distance
+		local R, C = 22, 22
+		local D0, D1 = 5, 110
+		local ratio = (D1 / D0) ^ (1 / R)
+		local folder = create("Folder", { Parent = vp })
+		local tiles = {}
+		for j = 0, R - 1 do
+			local d0 = D0 * ratio ^ j
+			local d1 = D0 * ratio ^ (j + 1)
+			local dc = (d0 + d1) / 2
+			local half = dc * 1.2
+			local cw = 2 * half / C
+			for i = 0, C - 1 do
+				local part = create("Part", {
+					Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false,
+					CastShadow = false, Material = Enum.Material.SmoothPlastic,
+					TopSurface = Enum.SurfaceType.Smooth, BottomSurface = Enum.SurfaceType.Smooth,
+					Size = Vector3.new(cw * 1.15, 0.4, (d1 - d0) * 1.2),
+					Parent = folder,
 				})
-				if L.foam then
-					create("Frame", {
-						Size = UDim2.new(1, 0, 0, 2),
-						BackgroundColor3 = foam,
-						BackgroundTransparency = 0.35,
-						BorderSizePixel = 0,
-						ZIndex = L.z,
-						Parent = col,
-					})
-				end
-				L.cols[i] = col
+				table.insert(tiles, {
+					part = part, x = ((i + 0.5) / C - 0.5) * 2 * half, z = -dc, d = dc,
+					off = ((i * 31 + j * 17) % 5) * 0.012,
+				})
 			end
 		end
 
-		local t0, lastBubble, bubbles = os.clock(), 0, 0
-		table.insert(Window._conns, RunService.RenderStepped:Connect(function()
-			if not (water.Visible and main.Visible) then return end
-			local t = os.clock() - t0
-
-			for _, L in ipairs(layers) do
-				for i = 1, N do
-					local x = (i - 0.5) / N * math.pi * 2
-					local y = L.level
-						+ L.amp * math.sin(x * L.f + t * L.spd + L.ph)
-						+ L.amp * 0.5 * math.sin(x * 2.7 - t * L.spd * 1.4)
-					L.cols[i].Size = UDim2.new(1 / N, 1, math.clamp(1 - y, 0, 1), 0)
+		local sunDir = Vector3.new(0.3, 0.25, -1).Unit
+		local function shade(t)
+			for _, tile in ipairs(tiles) do
+				local x, z = tile.x, tile.z
+				local h, dx, dz = 0, 0, 0
+				for _, w in ipairs(waves) do
+					local th = w.k * (w.x * x + w.z * z) + w.w * t
+					local s = (math.sin(th) + 1) * 0.5
+					h += w.a * s * s
+					local dd = w.a * s * math.cos(th) * w.k
+					dx += dd * w.x
+					dz += dd * w.z
 				end
-			end
+				local n = Vector3.new(-dx, 1, -dz).Unit
+				local p = Vector3.new(x, h, z)
+				local v = (camPos - p).Unit
+				local ndv = math.max(n:Dot(v), 0)
+				local fres = math.clamp(0.03 + 0.97 * (1 - ndv) ^ 4, 0, 0.92)
+				local r = n * (2 * n:Dot(v)) - v
 
-			for i, ray in ipairs(rays) do
-				ray.Rotation = 16 + 6 * math.sin(t * 0.35 + i * 1.7)
-				ray.BackgroundTransparency = 0.88 + 0.07 * math.sin(t * 0.6 + i * 2.1)
-			end
+				-- what the water body looks like (deep colour, brighter on crests)
+				local crest = math.clamp(h / (maxH * 0.7), 0, 1)
+				local body = deepCol:Lerp(shallowCol, crest * 0.55 + ndv * 0.15)
+				-- what it reflects (sky gradient)
+				local sky = horizon:Lerp(skyTop, math.clamp(r.Y * 1.6, 0, 1) ^ 0.6)
+				local col = body:Lerp(sky, fres)
 
-			-- bubbles rising toward the surface
-			if t - lastBubble > 0.35 and bubbles < 14 then
-				lastBubble = t
-				bubbles += 1
-				local x = math.random()
-				local sz = math.random(3, 7)
-				local dur = 3 + math.random() * 2
-				local b = create("Frame", {
-					AnchorPoint = Vector2.new(0.5, 0.5),
-					Position = UDim2.fromScale(x, 1.03),
-					Size = UDim2.fromOffset(sz, sz),
-					BackgroundColor3 = foam,
-					BackgroundTransparency = 0.5,
-					BorderSizePixel = 0,
-					ZIndex = 3,
-					Parent = water,
-				}, { round() })
-				tween(b, {
-					Position = UDim2.fromScale(x + (math.random() - 0.5) * 0.12, 0.45),
-					BackgroundTransparency = 1,
-				}, dur, Enum.EasingStyle.Sine)
-				task.delay(dur, function()
-					b:Destroy()
-					bubbles -= 1
-				end)
+				-- sun glints
+				local sd = math.max(r:Dot(sunDir), 0)
+				local spec = sd ^ 150 * 1.6 + sd ^ 20 * 0.12
+				col = Color3.new(
+					math.min(col.R + sunCol.R * spec, 1),
+					math.min(col.G + sunCol.G * spec, 1),
+					math.min(col.B + sunCol.B * spec, 1)
+				)
+
+				-- foam on the highest crests
+				local foam = math.clamp((h / maxH - 0.72) * 5, 0, 1) * (0.5 + 0.5 * math.sin(x * 0.9 + z * 1.3 + t * 0.7))
+				col = col:Lerp(foamCol, foam * 0.8)
+
+				-- distance fog melts the far water into the horizon
+				local f = math.clamp((tile.d - 18) / (D1 - 18), 0, 1) ^ 0.8
+				col = col:Lerp(horizon, f * 0.96)
+
+				tile.part.Color = col
+				tile.part.CFrame = CFrame.fromMatrix(p + n * tile.off, n:Cross(Vector3.zAxis).Unit, n)
+			end
+		end
+
+		local t0, acc = os.clock(), 0
+		shade(0)
+		table.insert(Window._conns, RunService.RenderStepped:Connect(function(dt)
+			if not (water.Visible and main.Visible) then return end
+			acc += dt
+			if acc < 1 / 30 then return end
+			acc = 0
+			local t = os.clock() - t0
+			shade(t)
+			for i, c in ipairs(clouds) do
+				c.Position = UDim2.fromScale(((t * (0.006 + 0.003 * i) + 0.3 * i) % 1.4) - 0.2, 0.06 + 0.07 * i)
 			end
 		end))
 	end
