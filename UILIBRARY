@@ -13,6 +13,7 @@ local Nova = (function()
     Window:   AddTab, Notify, SetTheme, SetVisible, Toggle, SaveConfig, LoadConfig, Destroy
     Themes:   Crimson, Nova, Ocean, Rose, Mint, Amber, Light  (Nova.ThemeNames), plus Nova:SetAccent(Color3)
     Background: CreateWindow{ Background = "Swirl" (default) | "Liquid" | "Collide" | false, BgColors = {darkColor, lightColor}, Glass = 0.3 (panel see-through) }
+    Ocean theme: automatically swaps the background for an animated water scene
     Flags:    give an element a Flag = "name" and it is stored in Nova.Flags and saved by SaveConfig
 ]]
 
@@ -29,6 +30,7 @@ local Nova = {
 	Theme = {},
 	_setters = {},
 	_themed = {},
+	_themeHooks = {},
 }
 
 Nova.ThemeNames = { "Crimson", "Nova", "Ocean", "Rose", "Mint", "Amber", "Light" }
@@ -310,7 +312,9 @@ end
 function Nova:SetTheme(name)
 	if not Nova.Themes[name] then return end
 	applyPreset(name)
+	Nova.Current = name
 	for _, fn in ipairs(Nova._themed) do pcall(fn) end
+	for _, hook in ipairs(Nova._themeHooks) do pcall(hook, name) end
 end
 
 -- window ----------------------------------------------------------------
@@ -319,8 +323,10 @@ function Nova:CreateWindow(cfg)
 	cfg = cfg or {}
 	if cfg.Theme then
 		applyPreset(cfg.Theme)
+		Nova.Current = cfg.Theme
 	elseif cfg.Background ~= false and cfg.Background ~= "None" and not cfg.BgColors then
 		applyPreset("Crimson")
+		Nova.Current = "Crimson"
 	end
 	local title = cfg.Title or "NovaUI"
 	local toggleKey = cfg.ToggleKey or Enum.KeyCode.RightShift
@@ -414,7 +420,7 @@ function Nova:CreateWindow(cfg)
 
 		local t0, lastSpark = os.clock(), 0
 		table.insert(Window._conns, RunService.RenderStepped:Connect(function()
-			if not main.Visible then return end
+			if not main.Visible or not bgClip.Visible then return end
 			local t = os.clock() - t0
 			local p = 0.5 + 0.22 * math.sin(t * 1.15)					   -- where they meet
 			local pulse = 0.5 + 0.5 * math.sin(t * 2.6)
@@ -513,7 +519,7 @@ function Nova:CreateWindow(cfg)
 
 		local t0, lastDrop = os.clock(), 0
 		table.insert(Window._conns, RunService.RenderStepped:Connect(function()
-			if not main.Visible then return end
+			if not main.Visible or not bgClip.Visible then return end
 			local t = os.clock() - t0
 			local impact = (0.5 + 0.5 * math.sin(t * 1.1)) ^ 2	 -- the two liquids slam together
 			local amp = 0.55 + 0.9 * impact
@@ -604,7 +610,7 @@ function Nova:CreateWindow(cfg)
 
 		local t0 = os.clock()
 		table.insert(Window._conns, RunService.RenderStepped:Connect(function()
-			if not main.Visible then return end
+			if not main.Visible or not bgClip.Visible then return end
 			local t = os.clock() - t0
 			holderA.Rotation = t * 14
 			holderB.Rotation = -t * 23
@@ -612,6 +618,158 @@ function Nova:CreateWindow(cfg)
 			scaleA.Scale = 1 + 0.05 * math.sin(t * 0.6)
 		end))
 	end
+
+	-- OCEAN WATER BACKGROUND (fades in while the Ocean theme is active) -----
+	local water
+	if cfg.Background ~= false and cfg.Background ~= "None" then
+		local deep = Color3.fromRGB(3, 18, 42)
+		local mid = Color3.fromRGB(10, 70, 125)
+		local shallow = Color3.fromRGB(40, 150, 200)
+		local foam = Color3.fromRGB(200, 240, 252)
+
+		water = create("CanvasGroup", {
+			Name = "WaterBackground",
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BorderSizePixel = 0,
+			Size = UDim2.fromScale(1, 1),
+			GroupTransparency = 1,
+			Visible = false,
+			Parent = main,
+		}, {
+			corner(10),
+			create("UIGradient", {
+				Rotation = 90,
+				Color = ColorSequence.new(shallow:Lerp(deep, 0.35), deep),
+			}),
+		})
+
+		-- sunlight rays drifting through the water
+		local rays = {}
+		for i = 1, 3 do
+			rays[i] = create("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0),
+				Position = UDim2.fromScale(0.2 + i * 0.2, -0.1),
+				Size = UDim2.new(0, 38 + i * 12, 1.7, 0),
+				BackgroundColor3 = Color3.new(1, 1, 1),
+				BackgroundTransparency = 0.9,
+				BorderSizePixel = 0,
+				Rotation = 16,
+				ZIndex = 1,
+				Parent = water,
+			}, {
+				create("UIGradient", {
+					Rotation = 90,
+					Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.2),
+						NumberSequenceKeypoint.new(1, 1),
+					}),
+				}),
+			})
+		end
+
+		-- three wave layers built from thin columns (back -> front)
+		local N = 40
+		local layers = {
+			{ color = shallow:Lerp(mid, 0.45), level = 0.40, amp = 0.045, f = 1.3, spd = 0.9, ph = 0.0, z = 2, foam = true },
+			{ color = mid, level = 0.50, amp = 0.055, f = 1.0, spd = -1.2, ph = 1.7, z = 3, foam = true },
+			{ color = deep:Lerp(mid, 0.4), level = 0.62, amp = 0.05, f = 1.6, spd = 1.5, ph = 3.1, z = 4, foam = false },
+		}
+		for _, L in ipairs(layers) do
+			L.cols = {}
+			for i = 1, N do
+				local col = create("Frame", {
+					AnchorPoint = Vector2.new(0, 1),
+					Position = UDim2.new((i - 1) / N, 0, 1, 0),
+					Size = UDim2.new(1 / N, 1, 0.5, 0),
+					BackgroundColor3 = L.color,
+					BackgroundTransparency = 0.08,
+					BorderSizePixel = 0,
+					ZIndex = L.z,
+					Parent = water,
+				})
+				if L.foam then
+					create("Frame", {
+						Size = UDim2.new(1, 0, 0, 2),
+						BackgroundColor3 = foam,
+						BackgroundTransparency = 0.35,
+						BorderSizePixel = 0,
+						ZIndex = L.z,
+						Parent = col,
+					})
+				end
+				L.cols[i] = col
+			end
+		end
+
+		local t0, lastBubble, bubbles = os.clock(), 0, 0
+		table.insert(Window._conns, RunService.RenderStepped:Connect(function()
+			if not (water.Visible and main.Visible) then return end
+			local t = os.clock() - t0
+
+			for _, L in ipairs(layers) do
+				for i = 1, N do
+					local x = (i - 0.5) / N * math.pi * 2
+					local y = L.level
+						+ L.amp * math.sin(x * L.f + t * L.spd + L.ph)
+						+ L.amp * 0.5 * math.sin(x * 2.7 - t * L.spd * 1.4)
+					L.cols[i].Size = UDim2.new(1 / N, 1, math.clamp(1 - y, 0, 1), 0)
+				end
+			end
+
+			for i, ray in ipairs(rays) do
+				ray.Rotation = 16 + 6 * math.sin(t * 0.35 + i * 1.7)
+				ray.BackgroundTransparency = 0.88 + 0.07 * math.sin(t * 0.6 + i * 2.1)
+			end
+
+			-- bubbles rising toward the surface
+			if t - lastBubble > 0.35 and bubbles < 14 then
+				lastBubble = t
+				bubbles += 1
+				local x = math.random()
+				local sz = math.random(3, 7)
+				local dur = 3 + math.random() * 2
+				local b = create("Frame", {
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.fromScale(x, 1.03),
+					Size = UDim2.fromOffset(sz, sz),
+					BackgroundColor3 = foam,
+					BackgroundTransparency = 0.5,
+					BorderSizePixel = 0,
+					ZIndex = 3,
+					Parent = water,
+				}, { round() })
+				tween(b, {
+					Position = UDim2.fromScale(x + (math.random() - 0.5) * 0.12, 0.45),
+					BackgroundTransparency = 1,
+				}, dur, Enum.EasingStyle.Sine)
+				task.delay(dur, function()
+					b:Destroy()
+					bubbles -= 1
+				end)
+			end
+		end))
+	end
+
+	local waterOn = false
+	function Window:SetWater(on)
+		if not water or on == waterOn then return end
+		waterOn = on
+		local oldBg = main:FindFirstChild("Background")
+		if on then
+			water.Visible = true
+			tween(water, { GroupTransparency = 0 }, 0.6)
+			task.delay(0.6, function() if waterOn and oldBg then oldBg.Visible = false end end)
+		else
+			if oldBg then oldBg.Visible = true end
+			tween(water, { GroupTransparency = 1 }, 0.5)
+			task.delay(0.5, function() if not waterOn then water.Visible = false end end)
+		end
+	end
+
+	table.insert(Nova._themeHooks, function(name)
+		if gui.Parent then Window:SetWater(name == "Ocean") end
+	end)
+	if cfg.Theme == "Ocean" then Window:SetWater(true) end
 
 	-- topbar (transparent so the background shows through)
 	local topbar = create("Frame", {
