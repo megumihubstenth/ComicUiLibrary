@@ -13,7 +13,8 @@ local Nova = (function()
     Window:   AddTab, Notify, SetTheme, SetVisible, Toggle, SaveConfig, LoadConfig, Destroy
     Themes:   Crimson, Nova, Ocean, Rose, Mint, Amber, Light  (Nova.ThemeNames), plus Nova:SetAccent(Color3)
     Background: CreateWindow{ Background = "Swirl" (default) | "Liquid" | "Collide" | false, BgColors = {darkColor, lightColor}, Glass = 0.3 (panel see-through) }
-    Ocean theme: automatically swaps the background for a real 3D water scene
+    Scenes:    Nova = space, Crimson = blood, Rose = falling flowers, Mint = nature, Ocean = 3D water
+    Locked:    Amber + Light are locked (Nova.LockedThemes). Nova:UnlockTheme("Amber") to open one.
     Flags:    give an element a Flag = "name" and it is stored in Nova.Flags and saved by SaveConfig
 ]]
 
@@ -31,6 +32,7 @@ local Nova = {
 	_setters = {},
 	_themed = {},
 	_themeHooks = {},
+	LockedThemes = { Amber = true, Light = true },   -- locked for now
 }
 
 Nova.ThemeNames = { "Crimson", "Nova", "Ocean", "Rose", "Mint", "Amber", "Light" }
@@ -309,19 +311,24 @@ function Nova:SetAccent(c)
 	for _, fn in ipairs(Nova._themed) do pcall(fn) end
 end
 
+function Nova:UnlockTheme(name)
+	Nova.LockedThemes[name] = nil
+end
+
 function Nova:SetTheme(name)
-	if not Nova.Themes[name] then return end
+	if not Nova.Themes[name] or Nova.LockedThemes[name] then return false end
 	applyPreset(name)
 	Nova.Current = name
 	for _, fn in ipairs(Nova._themed) do pcall(fn) end
 	for _, hook in ipairs(Nova._themeHooks) do pcall(hook, name) end
+	return true
 end
 
 -- window ----------------------------------------------------------------
 
 function Nova:CreateWindow(cfg)
 	cfg = cfg or {}
-	if cfg.Theme then
+	if cfg.Theme and not Nova.LockedThemes[cfg.Theme] then
 		applyPreset(cfg.Theme)
 		Nova.Current = cfg.Theme
 	elseif cfg.Background ~= false and cfg.Background ~= "None" and not cfg.BgColors then
@@ -619,11 +626,388 @@ function Nova:CreateWindow(cfg)
 		end))
 	end
 
-	-- OCEAN WATER BACKGROUND: real 3D water in a ViewportFrame ----------------
-	-- (a perspective grid of tilted tiles, shaded per frame with fresnel,
-	--  sky reflection, sun glints, crest foam and distance fog)
-	local water
-	if cfg.Background ~= false and cfg.Background ~= "None" then
+	-- BACKGROUND SCENES: every theme gets its own animated world --------------
+	--   Nova = outer space, Crimson = blood, Rose = falling flowers,
+	--   Mint = nature, Ocean = 3D water.  (Amber + Light are locked themes.)
+	local scenesEnabled = cfg.Background ~= false and cfg.Background ~= "None" and not cfg.BgColors
+	local sceneFor = { Nova = "Space", Crimson = "Blood", Rose = "Petals", Mint = "Nature", Ocean = "Water" }
+	local sceneBuilders, scenes, activeScene = {}, {}, nil
+	local C5 = Vector2.new(0.5, 0.5)
+	local WHITE = Color3.new(1, 1, 1)
+
+	local function rnd(a, b) return a + math.random() * (b - a) end
+	local function px(w, h) return UDim2.fromOffset(w, h or w) end
+	local function box(parent, props, children)
+		props.BorderSizePixel = 0
+		props.Parent = parent
+		return create("Frame", props, children)
+	end
+	local function vgrad(parent, c0, c1)
+		return box(parent, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE }, {
+			create("UIGradient", { Rotation = 90, Color = ColorSequence.new(c0, c1) }),
+		})
+	end
+
+	-- OUTER SPACE (Nova) ------------------------------------------------------
+	sceneBuilders.Space = function(g)
+		vgrad(g, Color3.fromRGB(2, 2, 12), Color3.fromRGB(20, 8, 46))
+
+		local nebs = {}
+		local nebCols = { Color3.fromRGB(130, 50, 210), Color3.fromRGB(230, 55, 140), Color3.fromRGB(45, 110, 235) }
+		for i = 1, 3 do
+			local bx, by = 0.15 + 0.35 * (i - 1), 0.3 + 0.25 * (i % 2)
+			local holder = box(g, { AnchorPoint = C5, Position = UDim2.fromScale(bx, by), Size = px(0), BackgroundTransparency = 1 })
+			for r = 5, 1, -1 do
+				box(holder, {
+					AnchorPoint = C5, Position = UDim2.fromScale(0.5, 0.5), Size = px(70 + r * 60),
+					BackgroundColor3 = nebCols[i], BackgroundTransparency = 0.9 + 0.02 * (r - 1),
+				}, { round() })
+			end
+			nebs[i] = { f = holder, bx = bx, by = by, ph = i * 2.1 }
+		end
+
+		local starCols = { WHITE, Color3.fromRGB(190, 210, 255), Color3.fromRGB(255, 225, 190) }
+		local stars = {}
+		for i = 1, 110 do
+			local layer = (i % 3) + 1
+			stars[i] = {
+				f = box(g, { AnchorPoint = C5, Size = px(layer), BackgroundColor3 = starCols[math.random(1, 3)] }, { round() }),
+				x = math.random(), y = math.random() * 0.95,
+				spd = 0.003 * layer, ph = rnd(0, 6.28), tw = rnd(1, 3),
+			}
+		end
+
+		local planet = create("CanvasGroup", {
+			AnchorPoint = C5, Position = UDim2.fromScale(0.8, 0.3), Size = px(84),
+			BackgroundColor3 = WHITE, Parent = g,
+		}, {
+			round(),
+			create("UIGradient", { Rotation = 35, Color = ColorSequence.new(Color3.fromRGB(255, 176, 112), Color3.fromRGB(150, 50, 100)) }),
+		})
+		box(planet, { Position = UDim2.fromScale(0, 0.28), Size = UDim2.new(1, 0, 0.12, 0), BackgroundColor3 = Color3.fromRGB(120, 40, 70), BackgroundTransparency = 0.7 })
+		box(planet, { Position = UDim2.fromScale(0, 0.56), Size = UDim2.new(1, 0, 0.09, 0), BackgroundColor3 = Color3.fromRGB(255, 220, 170), BackgroundTransparency = 0.8 })
+		box(planet, { AnchorPoint = C5, Position = UDim2.fromScale(0.88, 0.88), Size = px(110), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.3 }, { round() })
+		local ring = box(g, {
+			AnchorPoint = C5, Position = UDim2.fromScale(0.8, 0.3), Size = px(172, 34),
+			BackgroundTransparency = 1, Rotation = -18,
+		}, { round(), create("UIStroke", { Color = Color3.fromRGB(235, 205, 165), Thickness = 3, Transparency = 0.25 }) })
+
+		local function shoot()
+			local x0, y0 = rnd(0.45, 1.0), rnd(0.02, 0.4)
+			local s = box(g, {
+				AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(x0, y0),
+				Size = px(90, 2), BackgroundColor3 = WHITE, Rotation = -30, ZIndex = 3,
+			}, {
+				create("UIGradient", {
+					Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) }),
+				}),
+			})
+			tween(s, { Position = UDim2.fromScale(x0 - 0.45, y0 + 0.45 * (W / H) * 0.577), BackgroundTransparency = 1 }, 0.9, Enum.EasingStyle.Quad)
+			task.delay(1, function() s:Destroy() end)
+		end
+
+		local nextShoot = 1.5
+		return function(dt, t)
+			for _, s in ipairs(stars) do
+				s.x -= s.spd * dt
+				if s.x < 0 then s.x += 1 end
+				s.f.Position = UDim2.fromScale(s.x, s.y)
+				s.f.BackgroundTransparency = 0.1 + 0.6 * (0.5 + 0.5 * math.sin(t * s.tw + s.ph))
+			end
+			for _, n in ipairs(nebs) do
+				n.f.Position = UDim2.fromScale(n.bx + 0.02 * math.sin(t * 0.15 + n.ph), n.by + 0.02 * math.cos(t * 0.12 + n.ph))
+			end
+			local py = 0.3 + 0.012 * math.sin(t * 0.4)
+			planet.Position = UDim2.fromScale(0.8, py)
+			ring.Position = UDim2.fromScale(0.8, py)
+			nextShoot -= dt
+			if nextShoot <= 0 then
+				shoot()
+				nextShoot = rnd(2, 5)
+			end
+		end
+	end
+
+	-- BLOOD (Crimson) ---------------------------------------------------------
+	sceneBuilders.Blood = function(g)
+		local red, bright = Color3.fromRGB(150, 8, 22), Color3.fromRGB(215, 34, 46)
+		vgrad(g, Color3.fromRGB(24, 0, 4), Color3.fromRGB(92, 4, 16))
+		local pulse = box(g, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(200, 0, 20), BackgroundTransparency = 0.95 })
+
+		-- ooze along the top edge
+		box(g, { Size = UDim2.new(1, 0, 0, 7), BackgroundColor3 = red, ZIndex = 2 })
+		for i = 0, 17 do
+			local s = rnd(14, 26)
+			box(g, { AnchorPoint = C5, Position = UDim2.new(i / 17, 0, 0, 6), Size = px(s, s * rnd(0.8, 1.3)), BackgroundColor3 = red, ZIndex = 2 }, { round() })
+		end
+
+		-- the pool at the bottom is a tiny wave simulation, so drops make real ripples
+		local N, base = 40, 0.1
+		local hgt, vel, cols = {}, {}, {}
+		for i = 1, N do
+			hgt[i], vel[i] = 0, 0
+			cols[i] = box(g, {
+				AnchorPoint = Vector2.new(0, 1), Position = UDim2.new((i - 1) / N, 0, 1, 0),
+				Size = UDim2.new(1 / N, 1, base, 0), BackgroundColor3 = red, ZIndex = 3,
+			}, {
+				create("Frame", { Size = UDim2.new(1, 0, 0, 2), BackgroundColor3 = bright, BackgroundTransparency = 0.3, BorderSizePixel = 0 }),
+			})
+		end
+		box(g, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), ZIndex = 4 }, {
+			create("UIGradient", {
+				Rotation = 90,
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.7, 1), NumberSequenceKeypoint.new(1, 0.45),
+				}),
+			}),
+		})
+
+		-- drips hanging from the ceiling
+		local drips = {}
+		for i = 1, 7 do
+			local x = ((i - 0.5) / 7 + rnd(-0.04, 0.04)) * W
+			local w = rnd(4, 7)
+			local streak = box(g, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(x, 0), Size = UDim2.fromOffset(w, 0), BackgroundColor3 = red, ZIndex = 2 }, { round() })
+			box(streak, { AnchorPoint = C5, Position = UDim2.new(0.5, 0, 1, 0), Size = px(w + 4), BackgroundColor3 = red }, { round() })
+			local max = rnd(0.1, 0.28) * H
+			drips[i] = { streak = streak, x = x, w = w, len = rnd(0, max), max = max, rate = rnd(8, 22) }
+		end
+
+		local drops = {}
+		local function splash(x, y)
+			for _ = 1, 4 do
+				local sp = box(g, { AnchorPoint = C5, Position = UDim2.fromOffset(x, y), Size = px(5), BackgroundColor3 = bright, ZIndex = 3 }, { round() })
+				tween(sp, { Position = UDim2.fromOffset(x + rnd(-26, 26), y - rnd(14, 38)), Size = px(1), BackgroundTransparency = 1 }, 0.5, Enum.EasingStyle.Quad)
+				task.delay(0.55, function() sp:Destroy() end)
+			end
+			local c = math.clamp(math.floor(x / W * N) + 1, 1, N)
+			vel[c] += 0.35
+			if c > 1 then vel[c - 1] += 0.18 end
+			if c < N then vel[c + 1] += 0.18 end
+		end
+
+		return function(dt, t)
+			dt = math.min(dt, 0.03)
+
+			for _, d in ipairs(drips) do
+				d.len += d.rate * (1 + 2.5 * d.len / d.max) * dt
+				if d.len >= d.max then
+					local f = box(g, { AnchorPoint = C5, Position = UDim2.fromOffset(d.x, d.len + 4), Size = px(8, 11), BackgroundColor3 = red, ZIndex = 3 }, { round() })
+					table.insert(drops, { f = f, x = d.x, y = d.len + 4, vy = 40 })
+					d.len = 0
+					d.max = rnd(0.1, 0.28) * H
+					d.rate = rnd(8, 22)
+				end
+				d.streak.Size = UDim2.fromOffset(d.w, d.len)
+			end
+
+			for i = #drops, 1, -1 do
+				local d = drops[i]
+				d.vy += 900 * dt
+				d.y += d.vy * dt
+				d.f.Position = UDim2.fromOffset(d.x, d.y)
+				d.f.Size = px(8, 11 + math.min(d.vy * 0.03, 14))
+				local c = math.clamp(math.floor(d.x / W * N) + 1, 1, N)
+				local surface = H * (1 - (base + hgt[c]))
+				if d.y >= surface then
+					splash(d.x, surface)
+					d.f:Destroy()
+					table.remove(drops, i)
+				end
+			end
+
+			for i = 1, N do
+				local l = hgt[i - 1] or hgt[i]
+				local r = hgt[i + 1] or hgt[i]
+				vel[i] += ((l + r) * 0.5 - hgt[i]) * 400 * dt - hgt[i] * 4 * dt
+				vel[i] *= 1 - 1.8 * dt
+			end
+			for i = 1, N do
+				hgt[i] = math.clamp(hgt[i] + vel[i] * dt, -0.06, 0.06)
+				local ambient = 0.008 * math.sin(i * 0.5 + t * 1.4)
+				cols[i].Size = UDim2.new(1 / N, 1, base + hgt[i] + ambient, 0)
+			end
+
+			local ph = t % 1.3
+			pulse.BackgroundTransparency = 0.96 - 0.1 * math.exp(-ph * 7)
+		end
+	end
+
+	-- FALLING FLOWERS (Rose) --------------------------------------------------
+	sceneBuilders.Petals = function(g)
+		vgrad(g, Color3.fromRGB(48, 8, 30), Color3.fromRGB(128, 32, 72))
+
+		local bokeh = {}
+		for i = 1, 9 do
+			local s = rnd(40, 120)
+			local x, y = rnd(0, 1), rnd(0, 1)
+			bokeh[i] = {
+				f = box(g, { AnchorPoint = C5, Position = UDim2.fromScale(x, y), Size = px(s), BackgroundColor3 = Color3.fromRGB(255, 150, 190), BackgroundTransparency = rnd(0.9, 0.96) }, { round() }),
+				x = x, y = y, ph = rnd(0, 6.28),
+			}
+		end
+
+		local pals = {
+			{ petal = Color3.fromRGB(255, 128, 168), tip = Color3.fromRGB(255, 205, 222), core = Color3.fromRGB(255, 214, 120) },
+			{ petal = Color3.fromRGB(226, 52, 112), tip = Color3.fromRGB(255, 140, 176), core = Color3.fromRGB(255, 232, 150) },
+			{ petal = Color3.fromRGB(255, 196, 214), tip = Color3.fromRGB(255, 244, 248), core = Color3.fromRGB(250, 186, 86) },
+			{ petal = Color3.fromRGB(170, 28, 78), tip = Color3.fromRGB(235, 96, 140), core = Color3.fromRGB(255, 206, 110) },
+		}
+		local function petalShape(parent, w, h, pal, props)
+			props.Size = px(w, h)
+			props.BackgroundColor3 = WHITE
+			return box(parent, props, {
+				round(),
+				create("UIGradient", { Rotation = 90, Color = ColorSequence.new(pal.tip, pal.petal) }),
+			})
+		end
+		-- a flower is drawn from shapes: 5 rotated petals + a centre
+		local function makeFlower(size, pal)
+			local holder = box(g, { AnchorPoint = C5, Size = px(size), BackgroundTransparency = 1 })
+			for p = 0, 4 do
+				local arm = box(holder, { AnchorPoint = C5, Position = UDim2.fromScale(0.5, 0.5), Size = px(size), BackgroundTransparency = 1, Rotation = p * 72 })
+				petalShape(arm, size * 0.44, size * 0.5, pal, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0) })
+			end
+			box(holder, { AnchorPoint = C5, Position = UDim2.fromScale(0.5, 0.5), Size = px(size * 0.26), BackgroundColor3 = pal.core }, { round() })
+			return holder
+		end
+
+		local items = {}
+		local function reset(it, first)
+			it.x0 = rnd(0, W)
+			it.y = first and rnd(-20, H) or rnd(-70, -25)
+		end
+		for _ = 1, 11 do
+			local size = rnd(20, 38)
+			local it = {
+				kind = "flower", f = makeFlower(size, pals[math.random(#pals)]),
+				vy = rnd(22, 46) * (size / 28), amp = rnd(14, 34), fr = rnd(0.5, 1.1),
+				ph = rnd(0, 6.28), spin = rnd(-40, 40), rot0 = rnd(0, 360),
+			}
+			reset(it, true)
+			table.insert(items, it)
+		end
+		for _ = 1, 22 do
+			local w = rnd(7, 13)
+			local it = {
+				kind = "petal", w = w, h = w * 1.5,
+				vy = rnd(30, 62), amp = rnd(18, 42), fr = rnd(0.6, 1.4), flap = rnd(1.5, 3.5),
+				ph = rnd(0, 6.28), spin = rnd(-90, 90), rot0 = rnd(0, 360),
+			}
+			it.f = petalShape(g, w, w * 1.5, pals[math.random(#pals)], { AnchorPoint = C5 })
+			reset(it, true)
+			table.insert(items, it)
+		end
+
+		return function(dt, t)
+			dt = math.min(dt, 0.05)
+			for _, b in ipairs(bokeh) do
+				b.f.Position = UDim2.fromScale(b.x, b.y + 0.02 * math.sin(t * 0.3 + b.ph))
+			end
+			for _, it in ipairs(items) do
+				it.y += it.vy * dt
+				if it.y > H + 45 then reset(it, false) end
+				it.f.Position = UDim2.fromOffset(it.x0 + math.sin(t * it.fr + it.ph) * it.amp, it.y)
+				it.f.Rotation = it.rot0 + t * it.spin + math.sin(t * it.fr * 1.3 + it.ph) * 25
+				if it.kind == "petal" then
+					it.f.Size = px(it.w * (0.3 + 0.7 * math.abs(math.cos(t * it.flap + it.ph))), it.h)
+				end
+			end
+		end
+	end
+
+	-- NATURE (Mint) -----------------------------------------------------------
+	sceneBuilders.Nature = function(g)
+		vgrad(g, Color3.fromRGB(8, 44, 38), Color3.fromRGB(30, 112, 84))
+
+		local rays = {}
+		for i = 1, 4 do
+			rays[i] = box(g, {
+				AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.08 + 0.24 * i, -0.1),
+				Size = UDim2.new(0, 40 + i * 14, 1.6, 0), BackgroundColor3 = Color3.fromRGB(220, 255, 230),
+				BackgroundTransparency = 0.9, Rotation = 14,
+			}, {
+				create("UIGradient", {
+					Rotation = 90,
+					Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1) }),
+				}),
+			})
+		end
+		box(g, { AnchorPoint = C5, Position = UDim2.fromOffset(W * 0.2, H + 70), Size = px(W * 0.95, W * 0.5), BackgroundColor3 = Color3.fromRGB(14, 74, 56) }, { round() })
+		box(g, { AnchorPoint = C5, Position = UDim2.fromOffset(W * 0.82, H + 90), Size = px(W * 0.9, W * 0.5), BackgroundColor3 = Color3.fromRGB(22, 100, 70) }, { round() })
+
+		local function blade(x, len, col, w)
+			local holder = box(g, { AnchorPoint = C5, Position = UDim2.fromOffset(x, H + 2), Size = px(w + 4, len * 2), BackgroundTransparency = 1 })
+			box(holder, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0), Size = UDim2.new(0, w, 0.5, 0), BackgroundColor3 = col }, { round() })
+			return holder
+		end
+		local grass = {}
+		local function grassRow(count, lenMin, lenMax, cA, cB, wMin, wMax)
+			for i = 1, count do
+				local x = (i - 0.5) / count * W + rnd(-8, 8)
+				table.insert(grass, { f = blade(x, rnd(lenMin, lenMax), cA:Lerp(cB, math.random()), rnd(wMin, wMax)), x = x, ph = rnd(0, 6.28), amp = rnd(3, 7) })
+			end
+		end
+		grassRow(24, 30, 62, Color3.fromRGB(18, 84, 56), Color3.fromRGB(30, 120, 80), 5, 8)
+
+		local function leaf(parent, ay, size, ang, tip, body)
+			local arm = box(parent, { AnchorPoint = C5, Position = UDim2.fromScale(0.5, ay), Size = px(size * 2), BackgroundTransparency = 1, Rotation = ang })
+			box(arm, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0), Size = px(size * 0.55, size), BackgroundColor3 = WHITE }, {
+				round(),
+				create("UIGradient", { Rotation = 90, Color = ColorSequence.new(tip, body) }),
+			})
+		end
+		local plants = {}
+		local function makePlant(x, height, body)
+			local holder = box(g, { AnchorPoint = C5, Position = UDim2.fromOffset(x, H), Size = px(10, height * 2), BackgroundTransparency = 1 })
+			box(holder, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0), Size = UDim2.new(0, 3, 0.5, 0), BackgroundColor3 = Color3.fromRGB(36, 116, 66) }, { round() })
+			local tip = Color3.fromRGB(176, 255, 196)
+			local n = 6
+			for k = 1, n do
+				local f = k / (n + 1)
+				local sz = 18 + 28 * f
+				leaf(holder, 0.5 * f, sz, -60, tip, body)
+				leaf(holder, 0.5 * f, sz, 60, tip, body)
+			end
+			leaf(holder, 0, 28, 0, tip, body)
+			table.insert(plants, { f = holder, ph = rnd(0, 6.28), amp = rnd(2.5, 4.5) })
+		end
+		for i = 1, 6 do
+			makePlant((i - 0.5) / 6 * W + rnd(-20, 20), rnd(0.4, 0.72) * H, Color3.fromRGB(26, 120, 78):Lerp(Color3.fromRGB(70, 170, 100), math.random()))
+		end
+
+		grassRow(18, 40, 86, Color3.fromRGB(40, 150, 96), Color3.fromRGB(110, 210, 140), 6, 10)
+
+		local flies = {}
+		for i = 1, 14 do
+			local holder = box(g, { AnchorPoint = C5, Size = px(14), BackgroundTransparency = 1 })
+			local halo = box(holder, { AnchorPoint = C5, Position = UDim2.fromScale(0.5, 0.5), Size = px(14), BackgroundColor3 = Color3.fromRGB(220, 255, 150), BackgroundTransparency = 0.8 }, { round() })
+			box(holder, { AnchorPoint = C5, Position = UDim2.fromScale(0.5, 0.5), Size = px(4), BackgroundColor3 = Color3.fromRGB(250, 255, 200) }, { round() })
+			flies[i] = { f = holder, halo = halo, bx = rnd(0.05, 0.95) * W, by = rnd(0.35, 0.9) * H, ph = rnd(0, 6.28), sp = rnd(0.3, 0.8), r = rnd(15, 40) }
+		end
+
+		return function(dt, t)
+			for i, r in ipairs(rays) do
+				r.Rotation = 14 + 5 * math.sin(t * 0.3 + i * 1.9)
+				r.BackgroundTransparency = 0.88 + 0.06 * math.sin(t * 0.5 + i * 2.3)
+			end
+			for _, b in ipairs(grass) do
+				b.f.Rotation = math.sin(t * 1.2 + b.x * 0.01 + b.ph) * b.amp + math.sin(t * 0.5 + b.x * 0.004) * 3
+			end
+			for _, p in ipairs(plants) do
+				p.f.Rotation = math.sin(t * 0.8 + p.ph) * p.amp + math.sin(t * 1.7 + p.ph * 2) * 1.2
+			end
+			for _, fl in ipairs(flies) do
+				fl.f.Position = UDim2.fromOffset(fl.bx + math.sin(t * fl.sp + fl.ph) * fl.r, fl.by + math.cos(t * fl.sp * 1.3 + fl.ph) * fl.r * 0.6)
+				fl.halo.BackgroundTransparency = 0.6 + 0.35 * math.sin(t * 2 + fl.ph)
+			end
+		end
+	end
+
+	-- 3D WATER (Ocean) --------------------------------------------------------
+	-- a perspective grid of tilted tiles in a ViewportFrame, shaded per frame
+	-- with fresnel, sky reflection, sun glints, crest foam and distance fog
+	sceneBuilders.Water = function(g)
 		local skyTop = Color3.fromRGB(36, 94, 170)
 		local horizon = Color3.fromRGB(178, 216, 234)
 		local deepCol = Color3.fromRGB(5, 34, 62)
@@ -631,21 +1015,7 @@ function Nova:CreateWindow(cfg)
 		local sunCol = Color3.fromRGB(255, 244, 214)
 		local foamCol = Color3.fromRGB(238, 248, 255)
 
-		water = create("CanvasGroup", {
-			Name = "WaterBackground",
-			BackgroundColor3 = Color3.new(1, 1, 1),
-			BorderSizePixel = 0,
-			Size = UDim2.fromScale(1, 1),
-			GroupTransparency = 1,
-			Visible = false,
-			Parent = main,
-		}, { corner(10) })
-
-		-- sky: gradient, sun and drifting clouds
-		create("Frame", {
-			Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1),
-			BorderSizePixel = 0, ZIndex = 1, Parent = water,
-		}, {
+		box(g, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, ZIndex = 1 }, {
 			create("UIGradient", {
 				Rotation = 90,
 				Color = ColorSequence.new({
@@ -655,54 +1025,30 @@ function Nova:CreateWindow(cfg)
 				}),
 			}),
 		})
-		create("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.67, 0.15),
-			Size = UDim2.fromOffset(220, 220), BackgroundColor3 = sunCol,
-			BackgroundTransparency = 0.88, BorderSizePixel = 0, ZIndex = 1, Parent = water,
-		}, { round() })
-		create("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.67, 0.15),
-			Size = UDim2.fromOffset(90, 90), BackgroundColor3 = sunCol,
-			BackgroundTransparency = 0.6, BorderSizePixel = 0, ZIndex = 1, Parent = water,
-		}, { round() })
-		create("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.67, 0.15),
-			Size = UDim2.fromOffset(26, 26), BackgroundColor3 = Color3.new(1, 1, 1),
-			BorderSizePixel = 0, ZIndex = 1, Parent = water,
-		}, { round() })
+		box(g, { AnchorPoint = C5, Position = UDim2.fromScale(0.67, 0.15), Size = px(220), BackgroundColor3 = sunCol, BackgroundTransparency = 0.88, ZIndex = 1 }, { round() })
+		box(g, { AnchorPoint = C5, Position = UDim2.fromScale(0.67, 0.15), Size = px(90), BackgroundColor3 = sunCol, BackgroundTransparency = 0.6, ZIndex = 1 }, { round() })
+		box(g, { AnchorPoint = C5, Position = UDim2.fromScale(0.67, 0.15), Size = px(26), BackgroundColor3 = WHITE, ZIndex = 1 }, { round() })
 		local clouds = {}
 		for i = 1, 3 do
-			clouds[i] = create("Frame", {
-				AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.fromScale(0.2 * i, 0.06 + 0.07 * i),
-				Size = UDim2.fromOffset(120 + 40 * i, 18 + 6 * i),
-				BackgroundColor3 = Color3.new(1, 1, 1),
-				BackgroundTransparency = 0.7,
-				BorderSizePixel = 0, ZIndex = 1, Parent = water,
+			clouds[i] = box(g, {
+				AnchorPoint = C5, Position = UDim2.fromScale(0.2 * i, 0.06 + 0.07 * i),
+				Size = px(120 + 40 * i, 18 + 6 * i), BackgroundColor3 = WHITE, BackgroundTransparency = 0.7, ZIndex = 1,
 			}, { round() })
 		end
 
-		-- the 3D scene
 		local vp = create("ViewportFrame", {
-			Size = UDim2.fromScale(1, 1),
-			BackgroundTransparency = 1,
-			Ambient = Color3.new(1, 1, 1),       -- unlit: colours are shaded by hand below
-			LightColor = Color3.new(0, 0, 0),
-			ZIndex = 2,
-			Parent = water,
+			Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+			Ambient = WHITE, LightColor = Color3.new(0, 0, 0), ZIndex = 2, Parent = g,
 		})
 		local camPos = Vector3.new(0, 7, 0)
 		local cam = create("Camera", { FieldOfView = 60, Parent = vp })
 		cam.CFrame = CFrame.lookAt(camPos, Vector3.new(0, 0, -50))
 		vp.CurrentCamera = cam
 
-		-- wave set (direction, wavelength, amplitude). speed follows deep-water physics.
 		local waves = {}
 		for _, w in ipairs({
-			{ 0.20, -1.00, 38, 0.95 },
-			{ -0.50, -1.00, 21, 0.48 },
-			{ 0.80, -0.60, 12, 0.24 },
-			{ -0.30, -1.00, 6.5, 0.10 },
+			{ 0.20, -1.00, 38, 0.95 }, { -0.50, -1.00, 21, 0.48 },
+			{ 0.80, -0.60, 12, 0.24 }, { -0.30, -1.00, 6.5, 0.10 },
 		}) do
 			local dir = Vector2.new(w[1], w[2]).Unit
 			local k = 2 * math.pi / w[3]
@@ -711,7 +1057,6 @@ function Nova:CreateWindow(cfg)
 		local maxH = 0
 		for _, w in ipairs(waves) do maxH += w.a end
 
-		-- perspective grid: rows get deeper and wider with distance
 		local R, C = 22, 22
 		local D0, D1 = 5, 110
 		local ratio = (D1 / D0) ^ (1 / R)
@@ -728,13 +1073,9 @@ function Nova:CreateWindow(cfg)
 					Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false,
 					CastShadow = false, Material = Enum.Material.SmoothPlastic,
 					TopSurface = Enum.SurfaceType.Smooth, BottomSurface = Enum.SurfaceType.Smooth,
-					Size = Vector3.new(cw * 1.15, 0.4, (d1 - d0) * 1.2),
-					Parent = folder,
+					Size = Vector3.new(cw * 1.15, 0.4, (d1 - d0) * 1.2), Parent = folder,
 				})
-				table.insert(tiles, {
-					part = part, x = ((i + 0.5) / C - 0.5) * 2 * half, z = -dc, d = dc,
-					off = ((i * 31 + j * 17) % 5) * 0.012,
-				})
+				table.insert(tiles, { part = part, x = ((i + 0.5) / C - 0.5) * 2 * half, z = -dc, d = dc, off = ((i * 31 + j * 17) % 5) * 0.012 })
 			end
 		end
 
@@ -758,27 +1099,18 @@ function Nova:CreateWindow(cfg)
 				local fres = math.clamp(0.03 + 0.97 * (1 - ndv) ^ 4, 0, 0.92)
 				local r = n * (2 * n:Dot(v)) - v
 
-				-- what the water body looks like (deep colour, brighter on crests)
 				local crest = math.clamp(h / (maxH * 0.7), 0, 1)
 				local body = deepCol:Lerp(shallowCol, crest * 0.55 + ndv * 0.15)
-				-- what it reflects (sky gradient)
 				local sky = horizon:Lerp(skyTop, math.clamp(r.Y * 1.6, 0, 1) ^ 0.6)
 				local col = body:Lerp(sky, fres)
 
-				-- sun glints
 				local sd = math.max(r:Dot(sunDir), 0)
 				local spec = sd ^ 150 * 1.6 + sd ^ 20 * 0.12
-				col = Color3.new(
-					math.min(col.R + sunCol.R * spec, 1),
-					math.min(col.G + sunCol.G * spec, 1),
-					math.min(col.B + sunCol.B * spec, 1)
-				)
+				col = Color3.new(math.min(col.R + sunCol.R * spec, 1), math.min(col.G + sunCol.G * spec, 1), math.min(col.B + sunCol.B * spec, 1))
 
-				-- foam on the highest crests
 				local foam = math.clamp((h / maxH - 0.72) * 5, 0, 1) * (0.5 + 0.5 * math.sin(x * 0.9 + z * 1.3 + t * 0.7))
 				col = col:Lerp(foamCol, foam * 0.8)
 
-				-- distance fog melts the far water into the horizon
 				local f = math.clamp((tile.d - 18) / (D1 - 18), 0, 1) ^ 0.8
 				col = col:Lerp(horizon, f * 0.96)
 
@@ -787,41 +1119,67 @@ function Nova:CreateWindow(cfg)
 			end
 		end
 
-		local t0, acc = os.clock(), 0
 		shade(0)
-		table.insert(Window._conns, RunService.RenderStepped:Connect(function(dt)
-			if not (water.Visible and main.Visible) then return end
+		local acc = 0
+		return function(dt, t)
 			acc += dt
 			if acc < 1 / 30 then return end
 			acc = 0
-			local t = os.clock() - t0
 			shade(t)
 			for i, c in ipairs(clouds) do
 				c.Position = UDim2.fromScale(((t * (0.006 + 0.003 * i) + 0.3 * i) % 1.4) - 0.2, 0.06 + 0.07 * i)
 			end
-		end))
-	end
-
-	local waterOn = false
-	function Window:SetWater(on)
-		if not water or on == waterOn then return end
-		waterOn = on
-		local oldBg = main:FindFirstChild("Background")
-		if on then
-			water.Visible = true
-			tween(water, { GroupTransparency = 0 }, 0.6)
-			task.delay(0.6, function() if waterOn and oldBg then oldBg.Visible = false end end)
-		else
-			if oldBg then oldBg.Visible = true end
-			tween(water, { GroupTransparency = 1 }, 0.5)
-			task.delay(0.5, function() if not waterOn then water.Visible = false end end)
 		end
 	end
 
+	-- scene switching ---------------------------------------------------------
+	function Window:SetScene(name)
+		if not scenesEnabled or name == activeScene then return end
+		local prev = activeScene
+		activeScene = name
+		local oldBg = main:FindFirstChild("Background")
+
+		if prev and scenes[prev] then
+			local pg = scenes[prev].group
+			tween(pg, { GroupTransparency = 1 }, 0.5)
+			task.delay(0.5, function()
+				if activeScene ~= prev then pg.Visible = false end
+			end)
+		end
+
+		if name and sceneBuilders[name] then
+			if not scenes[name] then
+				local group = create("CanvasGroup", {
+					Name = "Scene_" .. name, BackgroundColor3 = WHITE, BorderSizePixel = 0,
+					Size = UDim2.fromScale(1, 1), GroupTransparency = 1, Visible = false, Parent = main,
+				}, { corner(10) })
+				scenes[name] = { group = group, t0 = os.clock() }
+				scenes[name].update = sceneBuilders[name](group)
+			end
+			local gp = scenes[name].group
+			gp.Visible = true
+			tween(gp, { GroupTransparency = 0 }, 0.6)
+			task.delay(0.6, function()
+				if activeScene == name and oldBg then oldBg.Visible = false end
+			end)
+		elseif oldBg then
+			oldBg.Visible = true
+		end
+	end
+
+	table.insert(Window._conns, RunService.RenderStepped:Connect(function(dt)
+		if not main.Visible then return end
+		dt = math.min(dt, 0.1)
+		local now = os.clock()
+		for _, sc in pairs(scenes) do
+			if sc.group.Visible and sc.update then sc.update(dt, now - sc.t0) end
+		end
+	end))
+
 	table.insert(Nova._themeHooks, function(name)
-		if gui.Parent then Window:SetWater(name == "Ocean") end
+		if gui.Parent then Window:SetScene(sceneFor[name]) end
 	end)
-	if cfg.Theme == "Ocean" then Window:SetWater(true) end
+	Window:SetScene(sceneFor[Nova.Current])
 
 	-- topbar (transparent so the background shows through)
 	local topbar = create("Frame", {
@@ -1707,9 +2065,22 @@ Visuals:AddParagraph("Tip", "Colors, dropdowns and sliders are all saved by the 
 -- Settings -------------------------------------------------------------
 local Settings = Window:AddTab("Settings", "S")
 Settings:AddSection("Interface")
-Settings:AddDropdown({
-	Name = "Theme", Options = Nova.ThemeNames, Default = "Crimson",
-	Callback = function(name) Nova:SetTheme(name) end,
+local themeOptions = {}
+for _, n in ipairs(Nova.ThemeNames) do
+	table.insert(themeOptions, Nova.LockedThemes[n] and (n .. " [LOCKED]") or n)
+end
+local themeDD
+themeDD = Settings:AddDropdown({
+	Name = "Theme", Options = themeOptions, Default = "Crimson",
+	Callback = function(picked)
+		local name = (picked:gsub(" %[LOCKED%]", ""))
+		if Nova.LockedThemes[name] then
+			Window:Notify({ Title = "Locked", Content = name .. " theme is locked.", Type = "warn" })
+			themeDD:Set(Nova.Current or "Crimson")
+			return
+		end
+		Nova:SetTheme(name)
+	end,
 })
 Settings:AddKeybind({
 	Name = "Panic (close UI)", Default = Enum.KeyCode.P,
