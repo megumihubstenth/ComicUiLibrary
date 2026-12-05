@@ -1,6 +1,6 @@
 local Nova = (function()
 --[[
-    NovaUI v2.3 - Roblox UI library (Luau), executor + Studio friendly
+    NovaUI v2.4 - Roblox UI library (Luau), executor + Studio friendly
     -------------------------------------------------------------
     Usage:
         local Nova = loadstring(game:HttpGet("RAW_LINK"))()   -- or paste this file in as a function
@@ -19,12 +19,16 @@ local Nova = (function()
     Custom:   Nova:RegisterTheme("Sunset", {
                   Bg = Color3.fromRGB(24, 10, 14), Accent = Color3.fromRGB(255, 94, 98),
                   Accent2 = Color3.fromRGB(255, 170, 80),      -- optional, second colour of the gradient
-                  Text = ..., Sub = ...,                       -- optional, derived from Bg when left out
+                  Tint = ...,                                  -- optional, colour the surfaces lean toward
+                  Depth = 1,                                   -- optional, how strongly panels separate from the page
+                  Text = ..., Sub = ...,                       -- optional, derived from Bg and made readable automatically
                   Dark = true, Glass = 0.25, Desc = "Warm dusk",
                   Scene = "Space",                             -- optional: reuse a built-in scene
-                  Tint = ..., Override = { Stroke = ... },     -- optional: pin any single role
+                  Override = { Stroke = ... },                 -- optional: pin any single role
               })
+              Nova:ExtendTheme("Sunset", "Rose", { Accent = Color3.fromRGB(255, 120, 60) })   -- a theme based on another one
     Background: CreateWindow{ Background = "Swirl" (default) | "Liquid" | "Collide" | false, BgColors = {darkColor, lightColor}, Glass = 0.3 (overrides the theme's panel see-through) }
+                The Swirl follows the active theme unless BgColors is given.
     Scenes:    Nova = space, Crimson = blood, Rose = falling flowers, Mint = nature, Ocean = 3D water
     Locked:    Amber + Light are locked (Nova.LockedThemes). Nova:UnlockTheme("Amber") to open one.
     Flags:    give an element a Flag = "name" and it is stored in Nova.Flags and saved by SaveConfig
@@ -38,7 +42,7 @@ local CoreGui = game:GetService("CoreGui")
 local RunService = game:GetService("RunService")
 
 local Nova = {
-	Version = "2.3",
+	Version = "2.4",
 	Flags = {},
 	Theme = {},
 	Themes = {},
@@ -49,117 +53,191 @@ local Nova = {
 	_themed = {},
 	_anchor = {},
 	_themeHooks = {},
+	_specs = {},
 	LockedThemes = { Amber = true, Light = true },   -- locked for now
 }
 
 -- THEMES ----------------------------------------------------------------
--- Every theme is hand-picked from a few seed colours instead of one generated hue:
---   Bg               page colour (everything else is mixed from it)
---   Accent / Accent2 the gradient pair used by toggles, sliders, strokes, indicators
---   Text / Sub       main + muted text (derived from Bg if left out)
+-- A theme is built from a few seed colours. Spec keys:
+--   Bg               page colour (every surface is mixed from it)
+--   Accent / Accent2 gradient pair (toggles, sliders, strokes, indicators)
 --   Tint             colour the surfaces lean toward (defaults to Accent)
---   Glass            how see-through the sidebar + page panels are (0 = solid)
+--   Depth            how strongly surfaces separate from the page (default 1)
+--   Text / Sub       main + muted text; nudged automatically until they are readable
+--   Glass            see-through amount of the sidebar + page panels (0 = solid)
+--   Dark             false for a light theme
+--   Scene            reuse a built-in background scene ("Space", "Blood", "Petals", "Nature", "Water")
 --   Override         { Stroke = Color3, ... } pins any single role afterwards
 local PURE_WHITE, PURE_BLACK = Color3.new(1, 1, 1), Color3.new(0, 0, 0)
+local INK = Color3.fromRGB(14, 14, 22)
 
-local function luma(c)
-	return 0.299 * c.R + 0.587 * c.G + 0.114 * c.B
+-- contrast helpers (WCAG relative luminance), so text never ends up unreadable
+local function lin(x)
+	return x <= 0.04045 and x / 12.92 or ((x + 0.055) / 1.055) ^ 2.4
 end
 
--- accent family: gradient pair, readable text tint, active-state fill, text that sits ON the accent
+local function luma(c)
+	return 0.2126 * lin(c.R) + 0.7152 * lin(c.G) + 0.0722 * lin(c.B)
+end
+
+local function contrast(a, b)
+	local la, lb = luma(a), luma(b)
+	if la < lb then la, lb = lb, la end
+	return (la + 0.05) / (lb + 0.05)
+end
+
+-- push `fg` toward white/black (whichever suits `bg`) until it reaches `minRatio`
+local function readable(fg, bg, minRatio)
+	if contrast(fg, bg) >= minRatio then return fg end
+	local toward = luma(bg) > 0.35 and PURE_BLACK or PURE_WHITE
+	for i = 1, 20 do
+		local c = fg:Lerp(toward, i / 20)
+		if contrast(c, bg) >= minRatio then return c end
+	end
+	return toward
+end
+
+-- how far each dark surface leans toward the tint (scaled by spec.Depth)
+local DARK_STEPS = {
+	Sidebar = 0.05, Topbar = 0.08, Element = 0.12,
+	ElementHover = 0.20, Stroke = 0.34, Track = 0.42,
+}
+
+-- accent family: gradient pair, readable text tint, active-state fill,
+-- text that sits ON the accent, and the two colours the Swirl background uses
 local function deriveAccent(t, c, c2)
 	local h, s, v = c:ToHSV()
+	local bg = t.Background
 	t.Accent = c
 	t.Accent2 = c2 or Color3.fromHSV((h + 0.06) % 1, math.clamp(s * 0.9, 0, 1), v)
+
 	if t.IsDark then
-		t.AccentText = c:Lerp(PURE_WHITE, 0.5)
-		t.AccentBg = t.Background:Lerp(c, 0.3)
+		t.AccentBg = bg:Lerp(c, 0.3)
+		t.AccentText = readable(c:Lerp(PURE_WHITE, 0.45), t.AccentBg, 5)
+		t.SwirlA = bg:Lerp(c, 0.18)
+		t.SwirlB = bg:Lerp(t.Accent2, 0.62)
 	else
-		t.AccentText = c:Lerp(PURE_BLACK, 0.25)
-		t.AccentBg = t.Background:Lerp(c, 0.14)
+		t.AccentBg = bg:Lerp(c, 0.14)
+		t.AccentText = readable(c:Lerp(PURE_BLACK, 0.2), t.AccentBg, 5)
+		t.SwirlA = bg
+		t.SwirlB = bg:Lerp(t.Accent2, 0.4)
 	end
-	t.OnAccent = luma(c) > 0.58 and t.Background:Lerp(PURE_BLACK, 0.6) or PURE_WHITE
+
+	-- white on the accent unless the gradient is too bright for it, then near-black
+	local mid = t.Accent:Lerp(t.Accent2, 0.5)
+	t.OnAccent = contrast(PURE_WHITE, mid) >= 3 and PURE_WHITE or INK
 end
 
 local function buildTheme(s)
 	local dark = s.Dark ~= false
 	local bg, acc = s.Bg, s.Accent
 	local tint = s.Tint or acc
+	local depth = s.Depth or 1
 	local t = { IsDark = dark, Background = bg, Glass = s.Glass or (dark and 0.3 or 0.05) }
+
 	if dark then
-		t.Sidebar = bg:Lerp(tint, 0.05)
-		t.Topbar = bg:Lerp(tint, 0.08)
-		t.Element = bg:Lerp(tint, 0.12)
-		t.ElementHover = bg:Lerp(tint, 0.2)
-		t.Stroke = bg:Lerp(tint, 0.34)
-		t.Track = bg:Lerp(tint, 0.42)
-		t.Text = s.Text or bg:Lerp(PURE_WHITE, 0.93)
-		t.SubText = s.Sub or bg:Lerp(PURE_WHITE, 0.58)
+		local function step(k) return math.clamp(DARK_STEPS[k] * depth, 0, 0.85) end
+		t.Sidebar = bg:Lerp(tint, step("Sidebar"))
+		t.Topbar = bg:Lerp(tint, step("Topbar"))
+		t.Element = bg:Lerp(tint, step("Element"))
+		t.ElementHover = bg:Lerp(tint, step("ElementHover"))
+		t.Stroke = bg:Lerp(tint, step("Stroke"))
+		t.Track = bg:Lerp(tint, step("Track"))
+		t.Text = readable(s.Text or bg:Lerp(PURE_WHITE, 0.93), bg, 9)
 	else
+		local function step(a) return math.clamp(a * depth, 0, 0.85) end
 		t.Sidebar = bg:Lerp(PURE_WHITE, 0.55)
 		t.Topbar = PURE_WHITE
 		t.Element = bg:Lerp(PURE_WHITE, 0.8)
-		t.ElementHover = bg:Lerp(tint, 0.1)
-		t.Stroke = bg:Lerp(tint, 0.16)
-		t.Track = bg:Lerp(tint, 0.24)
-		t.Text = s.Text or bg:Lerp(PURE_BLACK, 0.9)
-		t.SubText = s.Sub or bg:Lerp(PURE_BLACK, 0.55)
+		t.ElementHover = bg:Lerp(tint, step(0.1))
+		t.Stroke = bg:Lerp(tint, step(0.16))
+		t.Track = bg:Lerp(tint, step(0.24))
+		t.Text = readable(s.Text or bg:Lerp(PURE_BLACK, 0.9), bg, 9)
 	end
+	-- muted text only has to be readable on the raised surfaces it sits on
+	t.SubText = readable(s.Sub or bg:Lerp(dark and PURE_WHITE or PURE_BLACK, dark and 0.58 or 0.55), t.Element, 4.5)
+
 	deriveAccent(t, acc, s.Accent2)
 	for k, v in pairs(s.Override or {}) do t[k] = v end
 	return t
 end
 
 function Nova:RegisterTheme(name, spec)
+	Nova._specs[name] = spec
 	Nova.Themes[name] = buildTheme(spec)
 	Nova.ThemeInfo[name] = spec.Desc or ""
 	if spec.Scene ~= nil then Nova.SceneFor[name] = spec.Scene end
 	if not table.find(Nova.ThemeNames, name) then table.insert(Nova.ThemeNames, name) end
 end
 
+-- new theme = an existing one with a few seeds changed:
+--   Nova:ExtendTheme("Sunset", "Rose", { Accent = Color3.fromRGB(255, 120, 60), Desc = "Rose, but orange" })
+function Nova:ExtendTheme(name, base, changes)
+	local src = Nova._specs[base]
+	if not src then return false end
+	local spec = {}
+	for k, v in pairs(src) do spec[k] = v end
+	if spec.Scene == nil then spec.Scene = Nova.SceneFor[base] end
+	for k, v in pairs(changes or {}) do spec[k] = v end
+	Nova:RegisterTheme(name, spec)
+	return true
+end
+
 local rgb = Color3.fromRGB
 
--- blood red on near-black, ember highlights
+-- Crimson: blood red on near-black, ember highlights
 Nova:RegisterTheme("Crimson", {
 	Desc = "Blood red on near-black with ember highlights.",
-	Bg = rgb(20, 5, 9), Accent = rgb(226, 36, 58), Accent2 = rgb(255, 112, 74),
-	Text = rgb(252, 238, 236), Sub = rgb(196, 142, 146), Glass = 0.3,
+	Bg = rgb(17, 4, 8), Accent = rgb(230, 38, 62), Accent2 = rgb(255, 106, 64),
+	Tint = rgb(190, 30, 50),
+	Text = rgb(255, 240, 238), Sub = rgb(200, 146, 150), Glass = 0.3,
 })
--- deep-space indigo, violet into electric blue
+
+-- Nova: deep-space indigo, violet into electric blue
 Nova:RegisterTheme("Nova", {
 	Desc = "Deep-space indigo, violet fading into electric blue.",
-	Bg = rgb(8, 8, 22), Accent = rgb(140, 108, 255), Accent2 = rgb(84, 168, 255),
-	Text = rgb(234, 234, 255), Sub = rgb(152, 152, 200), Glass = 0.25,
+	Bg = rgb(7, 7, 20), Accent = rgb(146, 112, 255), Accent2 = rgb(70, 176, 255),
+	Tint = rgb(110, 90, 230),
+	Text = rgb(236, 236, 255), Sub = rgb(150, 152, 205), Glass = 0.25,
 })
--- abyssal navy, aqua into azure
+
+-- Ocean: abyssal navy, aqua into azure
 Nova:RegisterTheme("Ocean", {
 	Desc = "Abyssal navy with aqua-to-azure water light.",
-	Bg = rgb(4, 17, 32), Accent = rgb(34, 196, 232), Accent2 = rgb(64, 120, 255),
-	Text = rgb(224, 246, 255), Sub = rgb(126, 172, 196), Glass = 0.22,
+	Bg = rgb(3, 15, 28), Accent = rgb(30, 200, 235), Accent2 = rgb(70, 120, 255),
+	Tint = rgb(20, 120, 170),
+	Text = rgb(226, 246, 255), Sub = rgb(124, 176, 200), Glass = 0.22,
 })
--- dark wine, petal pink into peach
+
+-- Rose: dark wine, petal pink into peach
 Nova:RegisterTheme("Rose", {
 	Desc = "Dark wine with petal pink and a peach glow.",
-	Bg = rgb(28, 7, 20), Accent = rgb(255, 100, 156), Accent2 = rgb(255, 164, 128),
-	Text = rgb(255, 238, 244), Sub = rgb(204, 144, 170), Glass = 0.3,
+	Bg = rgb(26, 6, 19), Accent = rgb(255, 104, 160), Accent2 = rgb(255, 170, 130),
+	Tint = rgb(200, 60, 120),
+	Text = rgb(255, 240, 246), Sub = rgb(205, 148, 174), Glass = 0.3,
 })
--- forest night, mint into spring lime
+
+-- Mint: forest night, mint into spring lime
 Nova:RegisterTheme("Mint", {
 	Desc = "Forest night with mint and spring-lime highlights.",
-	Bg = rgb(5, 24, 18), Accent = rgb(64, 222, 152), Accent2 = rgb(176, 236, 96),
-	Text = rgb(230, 252, 242), Sub = rgb(134, 190, 164), Glass = 0.24,
+	Bg = rgb(4, 22, 16), Accent = rgb(60, 224, 150), Accent2 = rgb(170, 238, 90),
+	Tint = rgb(30, 150, 100),
+	Text = rgb(232, 253, 243), Sub = rgb(136, 194, 166), Glass = 0.24,
 })
--- warm charcoal-brown, gold into burnt orange
+
+-- Amber: warm charcoal-brown, gold into burnt orange (locked by default)
 Nova:RegisterTheme("Amber", {
 	Desc = "Warm charcoal brown, molten gold into burnt orange.",
-	Bg = rgb(22, 14, 5), Accent = rgb(255, 176, 32), Accent2 = rgb(255, 112, 48),
-	Text = rgb(255, 244, 222), Sub = rgb(200, 168, 116), Glass = 0.15,
+	Bg = rgb(20, 13, 5), Accent = rgb(255, 178, 36), Accent2 = rgb(255, 110, 50),
+	Tint = rgb(190, 120, 30),
+	Text = rgb(255, 245, 224), Sub = rgb(204, 172, 120), Glass = 0.15,
 })
--- soft paper white, indigo into violet
+
+-- Light: soft paper white, indigo into violet (locked by default)
 Nova:RegisterTheme("Light", {
 	Desc = "Soft paper white with indigo-to-violet accents.",
-	Dark = false, Bg = rgb(238, 241, 249), Accent = rgb(92, 80, 238), Accent2 = rgb(160, 90, 250),
-	Text = rgb(24, 27, 46), Sub = rgb(104, 112, 142), Glass = 0,
+	Dark = false, Bg = rgb(240, 243, 250), Accent = rgb(84, 72, 235), Accent2 = rgb(164, 86, 250),
+	Text = rgb(22, 25, 44), Sub = rgb(96, 104, 136), Glass = 0,
 })
 
 local FONT = Enum.Font.GothamMedium
@@ -668,8 +746,9 @@ function Nova:CreateWindow(cfg)
 			end
 		end))
 	elseif bgMode == "Swirl" then
-		local c1 = cfg.BgColors and cfg.BgColors[1] or Color3.fromRGB(125, 8, 22)	  -- dark red
-		local c2 = cfg.BgColors and cfg.BgColors[2] or Color3.fromRGB(250, 246, 246)   -- white
+		local follow = not cfg.BgColors
+		local c1 = cfg.BgColors and cfg.BgColors[1] or Theme.SwirlA or Color3.fromRGB(125, 8, 22)
+		local c2 = cfg.BgColors and cfg.BgColors[2] or Theme.SwirlB or Color3.fromRGB(250, 246, 246)
 		local bgClip = create("CanvasGroup", {
 			Name = "Background",
 			BackgroundTransparency = 1,
@@ -680,6 +759,9 @@ function Nova:CreateWindow(cfg)
 
 		-- big enough to cover the window at any rotation
 		local S = math.ceil(math.sqrt(W * W + H * H)) + 24
+
+		-- every bar is remembered, so a theme change can recolour them
+		local bars = {}
 
 		-- a "fan" of thin diameter bars, coloured like a conic gradient.
 		-- k must be even so opposite sides of each bar share the same colour.
@@ -695,7 +777,7 @@ function Nova:CreateWindow(cfg)
 			for i = 0, n - 1 do
 				local ang = i / n * 180
 				local a = math.clamp(0.5 + 0.75 * math.cos(math.rad(ang * k) + phase), 0, 1)
-				create("Frame", {
+				local bar = create("Frame", {
 					AnchorPoint = Vector2.new(0.5, 0.5),
 					Position = UDim2.fromScale(0.5, 0.5),
 					Size = UDim2.fromOffset(width, S),
@@ -704,6 +786,7 @@ function Nova:CreateWindow(cfg)
 					Rotation = ang,
 					Parent = holder,
 				})
+				table.insert(bars, { f = bar, a = a })
 			end
 			return holder
 		end
@@ -718,6 +801,14 @@ function Nova:CreateWindow(cfg)
 			Parent = bgClip,
 		})
 		local holderB = fan(layerB, 48, 4, math.pi / 2)
+
+		if follow then
+			themed(function()
+				local a, b = Theme.SwirlA, Theme.SwirlB
+				if not (a and b) then return end
+				for _, v in ipairs(bars) do v.f.BackgroundColor3 = a:Lerp(b, v.a) end
+			end, bgClip)
+		end
 
 		local t0 = os.clock()
 		table.insert(Window._conns, RunService.RenderStepped:Connect(function()
