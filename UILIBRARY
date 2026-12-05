@@ -11,7 +11,8 @@ local Nova = (function()
     Elements: Section, Label, Paragraph, Divider, Button, Toggle, Slider,
               Dropdown (Multi optional), Textbox, Keybind, ColorPicker
     Window:   AddTab, Notify, SetTheme, SetVisible, Toggle, SaveConfig, LoadConfig, Destroy
-    Themes:   Nova, Ocean, Rose, Mint, Amber, Light  (Nova.ThemeNames), plus Nova:SetAccent(Color3)
+    Themes:   Crimson, Nova, Ocean, Rose, Mint, Amber, Light  (Nova.ThemeNames), plus Nova:SetAccent(Color3)
+    Background: CreateWindow{ Background = "Collide" (default) | false, BgColors = {darkColor, lightColor} }
     Flags:    give an element a Flag = "name" and it is stored in Nova.Flags and saved by SaveConfig
 ]]
 
@@ -20,6 +21,7 @@ local UIS = game:GetService("UserInputService")
 local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
 local CoreGui = game:GetService("CoreGui")
+local RunService = game:GetService("RunService")
 
 local Nova = {
 	Version = "2.0",
@@ -29,7 +31,7 @@ local Nova = {
 	_themed = {},
 }
 
-Nova.ThemeNames = { "Nova", "Ocean", "Rose", "Mint", "Amber", "Light" }
+Nova.ThemeNames = { "Crimson", "Nova", "Ocean", "Rose", "Mint", "Amber", "Light" }
 
 -- Every theme is generated from ONE hue so surfaces, strokes and accents always agree.
 -- Accent2 is an analogous neighbour of Accent (never a clashing complement).
@@ -48,7 +50,7 @@ local function deriveAccent(t, c, dark)
 	end
 end
 
-local function makeTheme(h, dark)
+local function makeTheme(h, dark, accSat)
 	local t = { IsDark = dark }
 	local function hsv(sat, val) return Color3.fromHSV(h, sat, val) end
 	if dark then
@@ -61,7 +63,7 @@ local function makeTheme(h, dark)
 		t.Track = hsv(0.22, 0.34)
 		t.Text = hsv(0.05, 0.96)
 		t.SubText = hsv(0.14, 0.68)
-		deriveAccent(t, hsv(0.62, 1), true)
+		deriveAccent(t, hsv(accSat or 0.62, 1), true)
 	else
 		t.Background = hsv(0.04, 0.95)
 		t.Sidebar = hsv(0.03, 0.975)
@@ -78,6 +80,7 @@ local function makeTheme(h, dark)
 end
 
 Nova.Themes = {
+	Crimson = makeTheme(0.995, true, 0.82),
 	Nova = makeTheme(0.73, true),
 	Ocean = makeTheme(0.56, true),
 	Rose = makeTheme(0.95, true),
@@ -314,7 +317,11 @@ end
 
 function Nova:CreateWindow(cfg)
 	cfg = cfg or {}
-	if cfg.Theme then applyPreset(cfg.Theme) end
+	if cfg.Theme then
+		applyPreset(cfg.Theme)
+	elseif cfg.Background ~= false and cfg.Background ~= "None" and not cfg.BgColors then
+		applyPreset("Crimson")
+	end
 	local title = cfg.Title or "NovaUI"
 	local toggleKey = cfg.ToggleKey or Enum.KeyCode.RightShift
 
@@ -351,30 +358,128 @@ function Nova:CreateWindow(cfg)
 	tween(scale, { Scale = 1 }, 0.45, Enum.EasingStyle.Back)
 	Window.Main = main
 
-	-- topbar
+	-- animated "collision" background: two colours push into each other ----
+	local bgMode = cfg.Background
+	if bgMode == nil then bgMode = "Collide" end
+	if bgMode == "Collide" then
+		local c1 = cfg.BgColors and cfg.BgColors[1] or Color3.fromRGB(125, 8, 22)	  -- dark red
+		local c2 = cfg.BgColors and cfg.BgColors[2] or Color3.fromRGB(250, 246, 246)   -- white
+		local bgClip = create("CanvasGroup", {
+			Name = "Background",
+			BackgroundTransparency = 1,
+			Size = UDim2.fromScale(1, 1),
+			GroupTransparency = cfg.BgTransparency or 0,
+			Parent = main,
+		}, { corner(10) })
+		local holder = create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(1.8, 2.2),
+			BackgroundTransparency = 1,
+			Rotation = 28,
+			Parent = bgClip,
+		})
+		local field = create("Frame", {
+			Size = UDim2.fromScale(1, 1),
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BorderSizePixel = 0,
+			Parent = holder,
+		})
+		local fieldGrad = create("UIGradient", { Parent = field })
+		local glow = create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.new(0, 60, 1, 0),
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BorderSizePixel = 0,
+			ZIndex = 2,
+			Parent = holder,
+		}, {
+			create("UIGradient", {
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1),
+					NumberSequenceKeypoint.new(0.5, 0.6),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+			}),
+		})
+		local core = create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.new(0, 2, 1, 0),
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BackgroundTransparency = 0.2,
+			BorderSizePixel = 0,
+			ZIndex = 3,
+			Parent = holder,
+		})
+
+		local t0, lastSpark = os.clock(), 0
+		table.insert(Window._conns, RunService.RenderStepped:Connect(function()
+			if not main.Visible then return end
+			local t = os.clock() - t0
+			local p = 0.5 + 0.22 * math.sin(t * 1.15)					   -- where they meet
+			local pulse = 0.5 + 0.5 * math.sin(t * 2.6)
+			local w = 0.07 + 0.07 * pulse									 -- how hard they blend
+			fieldGrad.Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, c1),
+				ColorSequenceKeypoint.new(p - w, c1),
+				ColorSequenceKeypoint.new(p + w, c2),
+				ColorSequenceKeypoint.new(1, c2),
+			})
+			holder.Rotation = 28 + 7 * math.sin(t * 0.6)
+			glow.Position = UDim2.fromScale(p, 0.5)
+			glow.Size = UDim2.new(0, 40 + 50 * pulse, 1, 0)
+			core.Position = UDim2.fromScale(p, 0.5)
+
+			if t - lastSpark > 0.08 then
+				lastSpark = t
+				local y = math.random()
+				local sp = create("Frame", {
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.fromScale(p, y),
+					Size = UDim2.fromOffset(3, 3),
+					BackgroundColor3 = math.random() < 0.5 and c2 or Color3.fromRGB(255, 70, 70),
+					BorderSizePixel = 0,
+					ZIndex = 4,
+					Parent = holder,
+				}, { round() })
+				tween(sp, {
+					Position = UDim2.fromScale(p + (math.random() - 0.5) * 0.1, y + (math.random() - 0.5) * 0.08),
+					Size = UDim2.fromOffset(0, 0),
+					BackgroundTransparency = 1,
+				}, 0.6, Enum.EasingStyle.Quad)
+				task.delay(0.65, function() sp:Destroy() end)
+			end
+		end))
+	end
+
+	-- topbar (transparent so the background shows through)
 	local topbar = create("Frame", {
 		Size = UDim2.new(1, 0, 0, TOP),
+		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		Parent = main,
 	})
-	bind(topbar, "BackgroundColor3", "Topbar")
-	bind(create("Frame", {
-		Position = UDim2.new(0, 0, 1, -1), Size = UDim2.new(1, 0, 0, 1),
-		BorderSizePixel = 0, Parent = topbar,
-	}), "BackgroundColor3", "Stroke")
 
+	-- title pill keeps the text readable on any background colour
 	local titleHolder = create("Frame", {
-		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(14, 0),
-		Size = UDim2.new(1, -100, 1, 0),
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 10, 0.5, 0),
+		Size = UDim2.fromOffset(0, 28),
+		AutomaticSize = Enum.AutomaticSize.X,
+		BackgroundTransparency = 0.12,
+		BorderSizePixel = 0,
 		Parent = topbar,
 	}, {
+		corner(8),
+		create("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }),
 		create("UIListLayout", {
 			FillDirection = Enum.FillDirection.Horizontal,
 			VerticalAlignment = Enum.VerticalAlignment.Center,
 			Padding = UDim.new(0, 8),
 		}),
 	})
+	bind(titleHolder, "BackgroundColor3", "Background")
+	strokeOf(titleHolder, "Stroke", 1)
 	label({
 		Text = title, Font = FONT_BOLD, TextSize = 16,
 		AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 20),
@@ -412,7 +517,8 @@ function Nova:CreateWindow(cfg)
 
 	makeDraggable(Window, topbar, main)
 
-	-- body
+	-- body: glass cards floating over the animated background
+	local M = 8
 	local body = create("Frame", {
 		Position = UDim2.fromOffset(0, TOP),
 		Size = UDim2.new(1, 0, 1, -TOP),
@@ -421,28 +527,31 @@ function Nova:CreateWindow(cfg)
 	})
 
 	local sidebar = create("ScrollingFrame", {
-		Size = UDim2.new(0, SIDE, 1, 0),
+		Position = UDim2.fromOffset(M, 0),
+		Size = UDim2.new(0, SIDE, 1, -M),
+		BackgroundTransparency = 0.1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 0,
 		CanvasSize = UDim2.new(),
 		AutomaticCanvasSize = Enum.AutomaticSize.Y,
 		Parent = body,
 	}, {
+		corner(8),
 		padding(8),
 		create("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }),
 	})
 	bind(sidebar, "BackgroundColor3", "Sidebar")
-	bind(create("Frame", {
-		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(0, SIDE, 0, 0),
-		Size = UDim2.new(0, 1, 1, 0), BorderSizePixel = 0, ZIndex = 2, Parent = body,
-	}), "BackgroundColor3", "Stroke")
+	strokeOf(sidebar, "Stroke", 1)
 
 	local pages = create("Frame", {
-		Position = UDim2.fromOffset(SIDE + 1, 0),
-		Size = UDim2.new(1, -(SIDE + 1), 1, 0),
-		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(SIDE + 2 * M, 0),
+		Size = UDim2.new(1, -(SIDE + 3 * M), 1, -M),
+		BackgroundTransparency = 0.1,
+		ClipsDescendants = true,
 		Parent = body,
-	})
+	}, { corner(8) })
+	bind(pages, "BackgroundColor3", "Background")
+	strokeOf(pages, "Stroke", 1)
 
 	-- visibility / minimize / close
 	local visible = true
@@ -1164,7 +1273,7 @@ end
 local Window = Nova:CreateWindow({
 	Title = "Nova Hub",
 	Subtitle = "v" .. Nova.Version,
-	Theme = "Nova",
+	Theme = "Crimson",
 	ToggleKey = Enum.KeyCode.RightShift,
 })
 
@@ -1227,7 +1336,7 @@ Visuals:AddParagraph("Tip", "Colors, dropdowns and sliders are all saved by the 
 local Settings = Window:AddTab("Settings", "S")
 Settings:AddSection("Interface")
 Settings:AddDropdown({
-	Name = "Theme", Options = Nova.ThemeNames, Default = "Nova",
+	Name = "Theme", Options = Nova.ThemeNames, Default = "Crimson",
 	Callback = function(name) Nova:SetTheme(name) end,
 })
 Settings:AddKeybind({
