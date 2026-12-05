@@ -14,7 +14,7 @@ local Nova = (function()
               SetMinimized, ToggleMinimize, SetSidebar, SetToggleKey, SaveConfig, LoadConfig, Destroy
     CreateWindow options: Title, Subtitle, Theme, Width, Height, ToggleKey, Background, BgColors,
               Glass, BgTransparency, ConfirmClose
-    Themes:   Crimson, Nova, Ocean, Rose, Mint, Amber, Light  (Nova.ThemeNames, descriptions in Nova.ThemeInfo)
+    Themes:   Crimson, Nova, Ocean, Rose, Mint, Christmas, Amber, Light  (Nova.ThemeNames, descriptions in Nova.ThemeInfo)
               Nova:SetTheme(name) cross-fades colours + panel glass, Nova:SetAccent(Color3) recolours the accents
     Custom:   Nova:RegisterTheme("Sunset", {
                   Bg = Color3.fromRGB(24, 10, 14), Accent = Color3.fromRGB(255, 94, 98),
@@ -29,7 +29,7 @@ local Nova = (function()
               Nova:ExtendTheme("Sunset", "Rose", { Accent = Color3.fromRGB(255, 120, 60) })   -- a theme based on another one
     Background: CreateWindow{ Background = "Swirl" (default) | "Liquid" | "Collide" | false, BgColors = {darkColor, lightColor}, Glass = 0.3 (overrides the theme's panel see-through) }
                 The Swirl follows the active theme unless BgColors is given.
-    Scenes:    Nova = space, Crimson = blood, Rose = falling flowers, Mint = nature, Ocean = 3D water
+    Scenes:    Nova = space, Crimson = blood, Rose = falling flowers, Mint = nature, Ocean = 3D water, Christmas = snowy night
     Locked:    Amber + Light are locked (Nova.LockedThemes). Nova:UnlockTheme("Amber") to open one.
     Flags:    give an element a Flag = "name" and it is stored in Nova.Flags and saved by SaveConfig
 ]]
@@ -48,7 +48,7 @@ local Nova = {
 	Themes = {},
 	ThemeInfo = {},
 	ThemeNames = {},
-	SceneFor = { Nova = "Space", Crimson = "Blood", Rose = "Petals", Mint = "Nature", Ocean = "Water" },
+	SceneFor = { Nova = "Space", Crimson = "Blood", Rose = "Petals", Mint = "Nature", Ocean = "Water", Christmas = "Snow" },
 	_setters = {},
 	_themed = {},
 	_anchor = {},
@@ -66,7 +66,7 @@ local Nova = {
 --   Text / Sub       main + muted text; nudged automatically until they are readable
 --   Glass            see-through amount of the sidebar + page panels (0 = solid)
 --   Dark             false for a light theme
---   Scene            reuse a built-in background scene ("Space", "Blood", "Petals", "Nature", "Water")
+--   Scene            reuse a built-in background scene ("Space", "Blood", "Petals", "Nature", "Water", "Snow")
 --   Override         { Stroke = Color3, ... } pins any single role afterwards
 local PURE_WHITE, PURE_BLACK = Color3.new(1, 1, 1), Color3.new(0, 0, 0)
 local INK = Color3.fromRGB(14, 14, 22)
@@ -223,6 +223,15 @@ Nova:RegisterTheme("Mint", {
 	Bg = rgb(4, 22, 16), Accent = rgb(60, 224, 150), Accent2 = rgb(170, 238, 90),
 	Tint = rgb(30, 150, 100),
 	Text = rgb(232, 253, 243), Sub = rgb(136, 194, 166), Glass = 0.24,
+})
+
+-- Christmas: midnight pine, holly red into tree green, snowy night scene
+Nova:RegisterTheme("Christmas", {
+	Desc = "Midnight pine with holly red, tree green and falling snow.",
+	Bg = rgb(7, 20, 14), Accent = rgb(226, 44, 56), Accent2 = rgb(56, 200, 110),
+	Tint = rgb(40, 130, 80),
+	Text = rgb(255, 248, 240), Sub = rgb(172, 204, 186), Glass = 0.25,
+	Scene = "Snow",
 })
 
 -- Amber: warm charcoal-brown, gold into burnt orange (locked by default)
@@ -557,7 +566,7 @@ function Nova:CreateWindow(cfg)
 	local bgMode = cfg.Background
 	if bgMode == nil then bgMode = "Swirl" end
 	if bgMode == "Collide" then
-		local c1 = cfg.BgColors and cfg.BgColors[1] or Color3.fromRGB(125, 8, 22)	  -- dark red
+		local c1 = cfg.BgColors and cfg.BgColors[1] or Color3.fromRGB(125, 8, 22)      -- dark red
 		local c2 = cfg.BgColors and cfg.BgColors[2] or Color3.fromRGB(250, 246, 246)   -- white
 		local bgClip = create("CanvasGroup", {
 			Name = "Background",
@@ -611,9 +620,9 @@ function Nova:CreateWindow(cfg)
 		table.insert(Window._conns, RunService.RenderStepped:Connect(function()
 			if not main.Visible or not bgClip.Visible then return end
 			local t = os.clock() - t0
-			local p = 0.5 + 0.22 * math.sin(t * 1.15)					   -- where they meet
+			local p = 0.5 + 0.22 * math.sin(t * 1.15)                      -- where they meet
 			local pulse = 0.5 + 0.5 * math.sin(t * 2.6)
-			local w = 0.07 + 0.07 * pulse									 -- how hard they blend
+			local w = 0.07 + 0.07 * pulse                                  -- how hard they blend
 			fieldGrad.Color = ColorSequence.new({
 				ColorSequenceKeypoint.new(0, c1),
 				ColorSequenceKeypoint.new(p - w, c1),
@@ -646,7 +655,7 @@ function Nova:CreateWindow(cfg)
 			end
 		end))
 	elseif bgMode == "Liquid" then
-		local c1 = cfg.BgColors and cfg.BgColors[1] or Color3.fromRGB(125, 8, 22)	  -- dark red
+		local c1 = cfg.BgColors and cfg.BgColors[1] or Color3.fromRGB(125, 8, 22)      -- dark red
 		local c2 = cfg.BgColors and cfg.BgColors[2] or Color3.fromRGB(250, 246, 246)   -- white
 		local bgClip = create("CanvasGroup", {
 			Name = "Background",
@@ -710,7 +719,7 @@ function Nova:CreateWindow(cfg)
 		table.insert(Window._conns, RunService.RenderStepped:Connect(function()
 			if not main.Visible or not bgClip.Visible then return end
 			local t = os.clock() - t0
-			local impact = (0.5 + 0.5 * math.sin(t * 1.1)) ^ 2	 -- the two liquids slam together
+			local impact = (0.5 + 0.5 * math.sin(t * 1.1)) ^ 2     -- the two liquids slam together
 			local amp = 0.55 + 0.9 * impact
 			local level = 0.5 + 0.1 * math.sin(t * 0.7)
 			for i = 1, N do
@@ -792,9 +801,9 @@ function Nova:CreateWindow(cfg)
 		end
 
 		local scaleA = create("UIScale", {})
-		local holderA = fan(bgClip, 48, 2, 0)				 -- slow, clockwise
+		local holderA = fan(bgClip, 48, 2, 0)                 -- slow, clockwise
 		scaleA.Parent = holderA
-		local layerB = create("CanvasGroup", {				-- faster, counter-clockwise, see-through
+		local layerB = create("CanvasGroup", {                -- faster, counter-clockwise, see-through
 			BackgroundTransparency = 1,
 			Size = UDim2.fromScale(1, 1),
 			GroupTransparency = 0.5,
@@ -823,7 +832,7 @@ function Nova:CreateWindow(cfg)
 
 	-- BACKGROUND SCENES: every theme gets its own world ------------------------
 	--   Nova = 3D outer space, Crimson = blood, Rose = falling roses,
-	--   Mint = forest, Ocean = 3D water.  (Amber + Light are locked.)
+	--   Mint = forest, Ocean = 3D water, Christmas = snowy night.  (Amber + Light are locked.)
 	-- Custom themes can reuse one with RegisterTheme{ Scene = "Space" }.
 	-- All scenes live INSIDE one host layer that sits under the UI, so switching
 	-- themes can never cover the window.
@@ -1495,6 +1504,97 @@ function Nova:CreateWindow(cfg)
 			shade(t)
 			for i, c in ipairs(clouds) do
 				c.Position = UDim2.fromScale(((t * (0.006 + 0.003 * i) + 0.3 * i) % 1.4) - 0.2, 0.06 + 0.07 * i)
+			end
+		end
+	end
+
+	-- SNOWY NIGHT (Christmas): moon, twinkling stars, lit trees, gifts, falling snow --
+	sceneBuilders.Snow = function(root)
+		vgrad(root, Color3.fromRGB(5, 12, 32), Color3.fromRGB(16, 50, 58))
+		glow(root, UDim2.fromScale(0.84, 0.14), 230, Color3.fromRGB(255, 244, 214), 0.9)
+		box(root, { AnchorPoint = C5, Position = UDim2.fromScale(0.84, 0.14), Size = px(26), BackgroundColor3 = Color3.fromRGB(255, 248, 226) }, { round() })
+
+		local stars = {}
+		for i = 1, 40 do
+			stars[i] = {
+				f = box(root, { AnchorPoint = C5, Position = UDim2.fromScale(rnd(0, 1), rnd(0, 0.55)), Size = px(rnd(1.5, 3)), BackgroundColor3 = WHITE }, { round() }),
+				ph = rnd(0, 6.28), sp = rnd(1, 3),
+			}
+		end
+
+		-- snowy hills
+		box(root, { AnchorPoint = C5, Position = UDim2.fromOffset(W * 0.2, H + 50), Size = px(W * 1.2, W * 0.5), BackgroundColor3 = Color3.fromRGB(196, 214, 232) }, { round() })
+		box(root, { AnchorPoint = C5, Position = UDim2.fromOffset(W * 0.85, H + 70), Size = px(W * 1.1, W * 0.5), BackgroundColor3 = Color3.fromRGB(170, 192, 214) }, { round() })
+
+		-- trees: three stacked tiers, snow caps, blinking lights, gold star
+		local lights = {}
+		local lightCols = {
+			Color3.fromRGB(255, 70, 70), Color3.fromRGB(255, 214, 90),
+			Color3.fromRGB(90, 170, 255), Color3.fromRGB(255, 255, 255),
+		}
+		local function tree(x, h)
+			local w = h * 0.62
+			local holder = box(root, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(x, H - 6), Size = px(w, h), BackgroundTransparency = 1 })
+			box(holder, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromScale(0.5, 1), Size = px(w * 0.14, h * 0.14), BackgroundColor3 = Color3.fromRGB(90, 58, 38) })
+			for k = 1, 3 do
+				local tw = w * (0.46 + 0.27 * (k - 1))
+				local th = h * 0.34
+				local ty = h * 0.1 + (k - 1) * h * 0.24
+				local tier = box(holder, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, ty), Size = px(tw, th), BackgroundColor3 = WHITE }, {
+					create("UICorner", { CornerRadius = UDim.new(0, 5) }),
+					cgrad(90, Color3.fromRGB(40, 140, 80), Color3.fromRGB(14, 74, 44)),
+				})
+				box(tier, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0), Size = UDim2.new(0.8, 0, 0, 4), BackgroundColor3 = Color3.fromRGB(246, 250, 255) }, { round() })
+				for _ = 1, 3 do
+					local l = box(tier, {
+						AnchorPoint = C5, Position = UDim2.fromScale(rnd(0.12, 0.88), rnd(0.25, 0.85)),
+						Size = px(4), BackgroundColor3 = lightCols[math.random(#lightCols)],
+					}, { round() })
+					table.insert(lights, { f = l, ph = rnd(0, 6.28) })
+				end
+			end
+			box(holder, { AnchorPoint = C5, Position = UDim2.new(0.5, 0, 0, h * 0.06), Size = px(10), BackgroundColor3 = Color3.fromRGB(255, 214, 80), Rotation = 45 })
+		end
+		tree(W * 0.2, H * 0.55)
+		tree(W * 0.46, H * 0.38)
+		tree(W * 0.9, H * 0.48)
+
+		-- snow ground + gifts
+		box(root, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromOffset(0, H), Size = UDim2.new(1, 0, 0, 22), BackgroundColor3 = Color3.fromRGB(236, 244, 252) })
+		local function gift(x, s, body, ribbon)
+			local g = box(root, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(x, H - 10), Size = px(s), BackgroundColor3 = body }, { corner(2) })
+			box(g, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0), Size = UDim2.new(0.2, 0, 1, 0), BackgroundColor3 = ribbon })
+			box(g, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0, 0.4), Size = UDim2.new(1, 0, 0.2, 0), BackgroundColor3 = ribbon })
+		end
+		gift(W * 0.33, 22, Color3.fromRGB(200, 40, 52), Color3.fromRGB(255, 214, 90))
+		gift(W * 0.37, 16, Color3.fromRGB(50, 130, 220), Color3.fromRGB(255, 255, 255))
+		gift(W * 0.68, 20, Color3.fromRGB(40, 160, 90), Color3.fromRGB(230, 60, 60))
+
+		-- snowfall
+		local flakes = {}
+		for i = 1, 55 do
+			local d = rnd(0.4, 1)
+			flakes[i] = {
+				f = box(root, { AnchorPoint = C5, Size = px(2 + 3.5 * d), BackgroundColor3 = WHITE, BackgroundTransparency = 1 - 0.8 * d }, { round() }),
+				x0 = rnd(0, W), y = rnd(-10, H), vy = 18 + 38 * d, amp = rnd(6, 20), fr = rnd(0.6, 1.4), ph = rnd(0, 6.28),
+			}
+		end
+
+		return function(dt, t)
+			dt = math.min(dt, 0.05)
+			for _, s in ipairs(stars) do
+				s.f.BackgroundTransparency = 0.3 + 0.6 * (0.5 + 0.5 * math.sin(t * s.sp + s.ph))
+			end
+			for _, l in ipairs(lights) do
+				l.f.BackgroundTransparency = 0.7 * (0.5 - 0.5 * math.sin(t * 2.4 + l.ph))
+			end
+			local wind = math.sin(t * 0.3) * 14
+			for _, fl in ipairs(flakes) do
+				fl.y += fl.vy * dt
+				fl.x0 += wind * dt
+				if fl.y > H + 6 then fl.y, fl.x0 = -6, rnd(0, W) end
+				if fl.x0 > W + 10 then fl.x0 = -10 elseif fl.x0 < -10 then fl.x0 = W + 10 end
+				fl.f.Position = UDim2.fromOffset(fl.x0 + math.sin(t * fl.fr + fl.ph) * fl.amp, fl.y)
 			end
 		end
 	end
@@ -2974,7 +3074,7 @@ end
 local Window = Nova:CreateWindow({
 	Title = "Nova Hub",
 	Subtitle = "v" .. Nova.Version,
-	Theme = "Crimson",
+	Theme = "Christmas",
 	ToggleKey = Enum.KeyCode.RightShift,
 	-- ConfirmClose = true,
 })
@@ -3043,19 +3143,19 @@ for _, n in ipairs(Nova.ThemeNames) do
 end
 local themeDD, themeNote
 themeDD = Settings:AddDropdown({
-	Name = "Theme", Options = themeOptions, Default = "Crimson",
+	Name = "Theme", Options = themeOptions, Default = "Christmas",
 	Callback = function(picked)
 		local name = (picked:gsub(" %[LOCKED%]", ""))
 		if Nova.LockedThemes[name] then
 			Window:Notify({ Title = "Locked", Content = name .. " theme is locked.", Type = "warn" })
-			themeDD:Set(Nova.Current or "Crimson")
+			themeDD:Set(Nova.Current or "Christmas")
 			return
 		end
 		Nova:SetTheme(name)
 		if themeNote then themeNote:Set(Nova.ThemeInfo[name] or "") end
 	end,
 })
-themeNote = Settings:AddParagraph("Theme", Nova.ThemeInfo.Crimson or "")
+themeNote = Settings:AddParagraph("Theme", Nova.ThemeInfo.Christmas or "")
 Settings:AddKeybind({
 	Name = "Panic (close UI)", Default = Enum.KeyCode.P,
 	Callback = function() Window:Destroy() end,
@@ -3086,4 +3186,4 @@ Settings:AddButton({
 	end,
 })
 
-Window:Notify({ Title = "Nova Hub", Content = "Loaded. Press RightShift to hide.", Type = "success" })
+Window:Notify({ Title = "Nova Hub", Content = "Merry Christmas! Press RightShift to hide.", Type = "success" })
