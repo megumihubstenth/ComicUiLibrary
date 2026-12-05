@@ -29,7 +29,7 @@ local Nova = (function()
               Nova:ExtendTheme("Sunset", "Rose", { Accent = Color3.fromRGB(255, 120, 60) })   -- a theme based on another one
     Background: CreateWindow{ Background = "Swirl" (default) | "Liquid" | "Collide" | false, BgColors = {darkColor, lightColor}, Glass = 0.3 (overrides the theme's panel see-through) }
                 The Swirl follows the active theme unless BgColors is given.
-    Scenes:    Nova = space, Crimson = blood, Rose = falling flowers, Mint = nature, Ocean = 3D water, Christmas = snowy night
+    Scenes:    Nova = space, Crimson = blood, Rose = falling flowers, Mint = nature, Ocean = 3D water, Christmas = snowy night (aurora, sleigh, cabin, snowman)
     Locked:    Amber + Light are locked (Nova.LockedThemes). Nova:UnlockTheme("Amber") to open one.
     Flags:    give an element a Flag = "name" and it is stored in Nova.Flags and saved by SaveConfig
 ]]
@@ -227,7 +227,7 @@ Nova:RegisterTheme("Mint", {
 
 -- Christmas: midnight pine, holly red into tree green, snowy night scene
 Nova:RegisterTheme("Christmas", {
-	Desc = "Midnight pine with holly red, tree green and falling snow.",
+	Desc = "Midnight pine, holly red and tree green under an aurora, with a cabin, snowman and Santa's sleigh.",
 	Bg = rgb(7, 20, 14), Accent = rgb(226, 44, 56), Accent2 = rgb(56, 200, 110),
 	Tint = rgb(40, 130, 80),
 	Text = rgb(255, 248, 240), Sub = rgb(172, 204, 186), Glass = 0.25,
@@ -832,7 +832,7 @@ function Nova:CreateWindow(cfg)
 
 	-- BACKGROUND SCENES: every theme gets its own world ------------------------
 	--   Nova = 3D outer space, Crimson = blood, Rose = falling roses,
-	--   Mint = forest, Ocean = 3D water, Christmas = snowy night.  (Amber + Light are locked.)
+	--   Mint = forest, Ocean = 3D water, Christmas = snowy night (aurora, sleigh, cabin, snowman).  (Amber + Light are locked.)
 	-- Custom themes can reuse one with RegisterTheme{ Scene = "Space" }.
 	-- All scenes live INSIDE one host layer that sits under the UI, so switching
 	-- themes can never cover the window.
@@ -1508,90 +1508,304 @@ function Nova:CreateWindow(cfg)
 		end
 	end
 
-	-- SNOWY NIGHT (Christmas): moon, twinkling stars, lit trees, gifts, falling snow --
+	-- SNOWY NIGHT v2 (Christmas): aurora, moon, flying sleigh, cabin with smoke, snowman,
+	-- decorated tree, chasing string lights, two layers of wind-blown snow -----------------
 	sceneBuilders.Snow = function(root)
-		vgrad(root, Color3.fromRGB(5, 12, 32), Color3.fromRGB(16, 50, 58))
-		glow(root, UDim2.fromScale(0.84, 0.14), 230, Color3.fromRGB(255, 244, 214), 0.9)
-		box(root, { AnchorPoint = C5, Position = UDim2.fromScale(0.84, 0.14), Size = px(26), BackgroundColor3 = Color3.fromRGB(255, 248, 226) }, { round() })
+		local rgbc = Color3.fromRGB
+		local GOLD = rgbc(255, 214, 90)
+		local RED = rgbc(214, 44, 56)
+		local SNOW = rgbc(240, 246, 255)
 
+		vgrad(root, rgbc(3, 8, 26), rgbc(20, 58, 72))
+
+		-- aurora: soft vertical-fade ribbons that sway ---------------------------------
+		local bands = {}
+		local function band(cx, cy, w, h, col, rot, ph)
+			local f = box(root, {
+				AnchorPoint = C5, Position = UDim2.fromScale(cx, cy), Size = UDim2.fromScale(w, h),
+				BackgroundColor3 = col, Rotation = rot,
+			}, {
+				create("UIGradient", {
+					Rotation = 90,
+					Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 1),
+						NumberSequenceKeypoint.new(0.45, 0.8),
+						NumberSequenceKeypoint.new(1, 1),
+					}),
+				}),
+			})
+			table.insert(bands, { f = f, cx = cx, cy = cy, rot = rot, ph = ph, w = w })
+		end
+		band(0.35, 0.2, 0.9, 0.3, rgbc(60, 230, 150), -8, 0)
+		band(0.6, 0.16, 0.8, 0.26, rgbc(80, 190, 255), 6, 2)
+		band(0.45, 0.24, 0.7, 0.2, rgbc(180, 110, 255), -3, 4)
+
+		-- stars ------------------------------------------------------------------------
 		local stars = {}
-		for i = 1, 40 do
+		for i = 1, 50 do
 			stars[i] = {
-				f = box(root, { AnchorPoint = C5, Position = UDim2.fromScale(rnd(0, 1), rnd(0, 0.55)), Size = px(rnd(1.5, 3)), BackgroundColor3 = WHITE }, { round() }),
+				f = box(root, { AnchorPoint = C5, Position = UDim2.fromScale(rnd(0, 1), rnd(0, 0.5)), Size = px(rnd(1.5, 3)), BackgroundColor3 = WHITE }, { round() }),
 				ph = rnd(0, 6.28), sp = rnd(1, 3),
 			}
 		end
 
-		-- snowy hills
-		box(root, { AnchorPoint = C5, Position = UDim2.fromOffset(W * 0.2, H + 50), Size = px(W * 1.2, W * 0.5), BackgroundColor3 = Color3.fromRGB(196, 214, 232) }, { round() })
-		box(root, { AnchorPoint = C5, Position = UDim2.fromOffset(W * 0.85, H + 70), Size = px(W * 1.1, W * 0.5), BackgroundColor3 = Color3.fromRGB(170, 192, 214) }, { round() })
+		-- moon -------------------------------------------------------------------------
+		local moonPos = UDim2.fromScale(0.86, 0.15)
+		glow(root, moonPos, 240, rgbc(255, 244, 214), 0.9)
+		local moon = box(root, { AnchorPoint = C5, Position = moonPos, Size = px(30), BackgroundColor3 = rgbc(255, 250, 232) }, { round() })
+		for _, c in ipairs({ { 0.3, 0.35, 7 }, { 0.62, 0.55, 5 }, { 0.45, 0.72, 4 } }) do
+			box(moon, { AnchorPoint = C5, Position = UDim2.fromScale(c[1], c[2]), Size = px(c[3]), BackgroundColor3 = rgbc(228, 224, 206) }, { round() })
+		end
 
-		-- trees: three stacked tiers, snow caps, blinking lights, gold star
-		local lights = {}
-		local lightCols = {
-			Color3.fromRGB(255, 70, 70), Color3.fromRGB(255, 214, 90),
-			Color3.fromRGB(90, 170, 255), Color3.fromRGB(255, 255, 255),
-		}
-		local function tree(x, h)
-			local w = h * 0.62
-			local holder = box(root, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(x, H - 6), Size = px(w, h), BackgroundTransparency = 1 })
-			box(holder, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromScale(0.5, 1), Size = px(w * 0.14, h * 0.14), BackgroundColor3 = Color3.fromRGB(90, 58, 38) })
-			for k = 1, 3 do
-				local tw = w * (0.46 + 0.27 * (k - 1))
-				local th = h * 0.34
-				local ty = h * 0.1 + (k - 1) * h * 0.24
+		-- santa's sleigh (flies across every so often, with a sparkle trail) -----------
+		local sleigh = box(root, { AnchorPoint = C5, Size = px(78, 28), BackgroundTransparency = 1, Visible = false })
+		box(sleigh, { Position = UDim2.fromOffset(46, 9), Size = px(26, 12), BackgroundColor3 = RED }, { corner(4) })
+		box(sleigh, { Position = UDim2.fromOffset(43, 21), Size = px(34, 2), BackgroundColor3 = GOLD }, { round() })
+		box(sleigh, { Position = UDim2.fromOffset(56, 1), Size = px(10), BackgroundColor3 = RED }, { round() })
+		box(sleigh, { Position = UDim2.fromOffset(58, 5), Size = px(6, 5), BackgroundColor3 = rgbc(255, 220, 190) }, { round() })
+		box(sleigh, { Position = UDim2.fromOffset(12, 15), Size = px(34, 1), BackgroundColor3 = GOLD, BackgroundTransparency = 0.4 })
+		for i = 0, 2 do
+			local x = 2 + i * 14
+			box(sleigh, { Position = UDim2.fromOffset(x, 10), Size = px(11, 6), BackgroundColor3 = rgbc(120, 80, 52) }, { round() })
+			box(sleigh, { Position = UDim2.fromOffset(x - 3, 7), Size = px(5, 5), BackgroundColor3 = rgbc(138, 94, 62) }, { round() })
+			box(sleigh, { Position = UDim2.fromOffset(x + 2, 15), Size = px(1.5, 5), BackgroundColor3 = rgbc(90, 60, 40) })
+			box(sleigh, { Position = UDim2.fromOffset(x + 7, 15), Size = px(1.5, 5), BackgroundColor3 = rgbc(90, 60, 40) })
+		end
+		box(sleigh, { Position = UDim2.fromOffset(-5, 9), Size = px(3), BackgroundColor3 = rgbc(255, 60, 60) }, { round() })
+		local flying, ft, nextFly, nextSpark = false, 0, 3, 0
+
+		-- hills + distant pine forest ----------------------------------------------------
+		box(root, { AnchorPoint = C5, Position = UDim2.fromOffset(W * 0.3, H * 0.86), Size = px(W * 1.3, W * 0.5), BackgroundColor3 = rgbc(70, 100, 132) }, { round(), cgrad(90, rgbc(104, 134, 164), rgbc(58, 86, 116)) })
+		for i = 1, 20 do
+			local x = (i - 0.5) / 20 * W + rnd(-8, 8)
+			local h = rnd(16, 28)
+			local y = H * 0.66 + rnd(-6, 8)
+			local col = rgbc(14, 44, 46)
+			for k = 0, 2 do
+				box(root, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(x, y - k * h * 0.28), Size = px(h * (0.7 - 0.16 * k), h * 0.4), BackgroundColor3 = col }, { corner(2) })
+			end
+		end
+		box(root, { AnchorPoint = C5, Position = UDim2.fromOffset(W * 0.82, H * 0.98), Size = px(W * 1.2, W * 0.5), BackgroundColor3 = rgbc(176, 198, 222) }, { round(), cgrad(90, rgbc(214, 228, 244), rgbc(150, 176, 204)) })
+
+		-- cabin ------------------------------------------------------------------------
+		local cx, gy = W * 0.76, H - 20
+		box(root, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(cx + 28, gy - 58), Size = px(11, 26), BackgroundColor3 = rgbc(120, 62, 52) }, { corner(1) })
+		box(root, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(cx + 28, gy - 82), Size = px(14, 4), BackgroundColor3 = SNOW }, { round() })
+		box(root, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(cx, gy), Size = px(88, 48), BackgroundColor3 = WHITE }, { corner(2), cgrad(90, rgbc(116, 72, 48), rgbc(70, 42, 30)) })
+		for k = 1, 3 do   -- log lines
+			box(root, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(cx, gy - k * 12), Size = px(88, 1), BackgroundColor3 = rgbc(54, 32, 24), BackgroundTransparency = 0.3 })
+		end
+		box(root, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(cx, gy - 44), Size = px(108, 20), BackgroundColor3 = rgbc(64, 32, 36) }, { corner(5) })
+		box(root, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(cx, gy - 58), Size = px(80, 16), BackgroundColor3 = rgbc(76, 38, 42) }, { corner(5) })
+		box(root, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(cx, gy - 61), Size = px(112, 9), BackgroundColor3 = SNOW }, { round() })
+		box(root, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(cx, gy - 71), Size = px(76, 8), BackgroundColor3 = SNOW }, { round() })
+		box(root, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(cx + 14, gy), Size = px(14, 26), BackgroundColor3 = rgbc(88, 40, 36) }, { corner(2) })
+		box(root, { AnchorPoint = C5, Position = UDim2.fromOffset(cx + 17, gy - 13), Size = px(2), BackgroundColor3 = GOLD }, { round() })
+		local windows = {}
+		for i, dx in ipairs({ -26, -2 }) do
+			local wx, wy = cx + dx, gy - 30
+			local halo = box(root, { AnchorPoint = C5, Position = UDim2.fromOffset(wx, wy), Size = px(40), BackgroundColor3 = rgbc(255, 190, 90), BackgroundTransparency = 0.86 }, { round() })
+			local win = box(root, { AnchorPoint = C5, Position = UDim2.fromOffset(wx, wy), Size = px(15), BackgroundColor3 = rgbc(255, 204, 110) }, { corner(2) })
+			box(win, { AnchorPoint = C5, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = rgbc(120, 70, 30) })
+			box(win, { AnchorPoint = C5, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0, 1, 1, 0), BackgroundColor3 = rgbc(120, 70, 30) })
+			windows[i] = { win = win, halo = halo, ph = i * 2.3 }
+		end
+		local smoke = {}
+		for i = 1, 6 do
+			smoke[i] = box(root, { AnchorPoint = C5, Size = px(6), BackgroundColor3 = rgbc(214, 222, 236), BackgroundTransparency = 1 }, { round() })
+		end
+
+		-- snowy ground -----------------------------------------------------------------
+		local groundCol = cgrad(90, rgbc(246, 250, 255), rgbc(190, 210, 232))
+		box(root, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(W * 0.5, H - 22), Size = px(W * 1.3, 90), BackgroundColor3 = WHITE }, { round(), groundCol })
+		box(root, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(W * 0.3, H - 28), Size = px(W * 0.6, 60), BackgroundColor3 = WHITE }, { round(), cgrad(90, rgbc(248, 251, 255), rgbc(214, 226, 242)) })
+		box(root, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(W * 0.88, H - 26), Size = px(W * 0.5, 50), BackgroundColor3 = WHITE }, { round(), cgrad(90, rgbc(248, 251, 255), rgbc(214, 226, 242)) })
+		local sparkles = {}
+		for i = 1, 16 do
+			sparkles[i] = { f = box(root, { AnchorPoint = C5, Position = UDim2.fromOffset(rnd(0, W), rnd(H - 20, H - 4)), Size = px(2), BackgroundColor3 = WHITE }, { round() }), ph = rnd(0, 6.28), sp = rnd(1.5, 3.5) }
+		end
+
+		-- snowman ----------------------------------------------------------------------
+		do
+			local sx, by = W * 0.56, H - 12
+			local function ball(y, s) box(root, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(sx, y), Size = px(s), BackgroundColor3 = WHITE }, { round(), cgrad(45, rgbc(255, 255, 255), rgbc(200, 216, 236)) }) end
+			ball(by, 30)
+			ball(by - 24, 22)
+			ball(by - 44, 16)
+			box(root, { AnchorPoint = C5, Position = UDim2.fromOffset(sx - 3, by - 54), Size = px(2.2), BackgroundColor3 = rgbc(20, 20, 24) }, { round() })
+			box(root, { AnchorPoint = C5, Position = UDim2.fromOffset(sx + 3, by - 54), Size = px(2.2), BackgroundColor3 = rgbc(20, 20, 24) }, { round() })
+			box(root, { AnchorPoint = C5, Position = UDim2.fromOffset(sx + 5, by - 51), Size = px(8, 2.5), BackgroundColor3 = rgbc(255, 140, 40) }, { round() })
+			box(root, { AnchorPoint = C5, Position = UDim2.fromOffset(sx, by - 44), Size = px(19, 4), BackgroundColor3 = RED }, { round() })
+			box(root, { AnchorPoint = C5, Position = UDim2.fromOffset(sx + 6, by - 39), Size = px(4, 10), BackgroundColor3 = RED }, { round() })
+			for k = 0, 2 do
+				box(root, { AnchorPoint = C5, Position = UDim2.fromOffset(sx, by - 34 + k * 5), Size = px(2.5), BackgroundColor3 = rgbc(30, 30, 36) }, { round() })
+			end
+			box(root, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(sx, by - 58), Size = px(22, 3), BackgroundColor3 = rgbc(24, 24, 30) }, { round() })
+			box(root, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(sx, by - 60), Size = px(13, 12), BackgroundColor3 = rgbc(30, 30, 38) }, { corner(2) })
+			box(root, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(sx, by - 61), Size = px(13, 3), BackgroundColor3 = RED })
+		end
+
+		-- trees: tiers, snow caps, ornaments, chasing lights, glowing star ---------------
+		local tlights, starGlow, starBody = {}, nil, nil
+		local lightCols = { rgbc(255, 80, 80), GOLD, rgbc(100, 180, 255), rgbc(255, 255, 255), rgbc(120, 255, 160) }
+		local ornCols = { rgbc(230, 50, 64), rgbc(255, 200, 70), rgbc(80, 150, 255), rgbc(190, 90, 240) }
+		local function tree(x, h, deco)
+			local w = h * 0.64
+			local holder = box(root, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(x, H - 8), Size = px(w, h), BackgroundTransparency = 1 })
+			box(holder, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromScale(0.5, 1), Size = px(w * 0.13, h * 0.12), BackgroundColor3 = rgbc(88, 56, 36) })
+			local tiers = deco and 4 or 3
+			for k = 1, tiers do
+				local f = (k - 1) / (tiers - 1)
+				local tw = w * (0.4 + 0.58 * f)
+				local th = h * (deco and 0.3 or 0.38)
+				local ty = h * 0.06 + (k - 1) * h * (deco and 0.18 or 0.2)
 				local tier = box(holder, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, ty), Size = px(tw, th), BackgroundColor3 = WHITE }, {
-					create("UICorner", { CornerRadius = UDim.new(0, 5) }),
-					cgrad(90, Color3.fromRGB(40, 140, 80), Color3.fromRGB(14, 74, 44)),
+					corner(6), cgrad(90, rgbc(44, 148, 86), rgbc(12, 70, 44)),
 				})
-				box(tier, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0), Size = UDim2.new(0.8, 0, 0, 4), BackgroundColor3 = Color3.fromRGB(246, 250, 255) }, { round() })
-				for _ = 1, 3 do
-					local l = box(tier, {
-						AnchorPoint = C5, Position = UDim2.fromScale(rnd(0.12, 0.88), rnd(0.25, 0.85)),
-						Size = px(4), BackgroundColor3 = lightCols[math.random(#lightCols)],
-					}, { round() })
-					table.insert(lights, { f = l, ph = rnd(0, 6.28) })
+				box(tier, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0), Size = UDim2.new(0.82, 0, 0, 4), BackgroundColor3 = SNOW }, { round() })
+				if deco then
+					for _ = 1, 3 do
+						local o = box(tier, { AnchorPoint = C5, Position = UDim2.fromScale(rnd(0.14, 0.86), rnd(0.35, 0.85)), Size = px(6.5), BackgroundColor3 = ornCols[math.random(#ornCols)] }, { round() })
+						box(o, { Position = UDim2.fromScale(0.2, 0.15), Size = px(2), BackgroundColor3 = WHITE, BackgroundTransparency = 0.25 }, { round() })
+					end
+					for _ = 1, 3 do
+						local l = box(tier, { AnchorPoint = C5, Position = UDim2.fromScale(rnd(0.1, 0.9), rnd(0.2, 0.9)), Size = px(3.5), BackgroundColor3 = lightCols[math.random(#lightCols)] }, { round() })
+						table.insert(tlights, { f = l, idx = #tlights })
+					end
 				end
 			end
-			box(holder, { AnchorPoint = C5, Position = UDim2.new(0.5, 0, 0, h * 0.06), Size = px(10), BackgroundColor3 = Color3.fromRGB(255, 214, 80), Rotation = 45 })
+			if deco then
+				starGlow = box(holder, { AnchorPoint = C5, Position = UDim2.new(0.5, 0, 0, h * 0.03), Size = px(34), BackgroundColor3 = GOLD, BackgroundTransparency = 0.82 }, { round() })
+				starBody = box(holder, { AnchorPoint = C5, Position = UDim2.new(0.5, 0, 0, h * 0.03), Size = px(11), BackgroundColor3 = GOLD, Rotation = 45 }, { corner(1) })
+				box(holder, { AnchorPoint = C5, Position = UDim2.new(0.5, 0, 0, h * 0.03), Size = px(11), BackgroundColor3 = GOLD }, { corner(1) })
+			end
 		end
-		tree(W * 0.2, H * 0.55)
-		tree(W * 0.46, H * 0.38)
-		tree(W * 0.9, H * 0.48)
+		tree(W * 0.2, H * 0.68, true)
+		tree(W * 0.4, H * 0.34, false)
+		tree(W * 0.95, H * 0.42, false)
 
-		-- snow ground + gifts
-		box(root, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromOffset(0, H), Size = UDim2.new(1, 0, 0, 22), BackgroundColor3 = Color3.fromRGB(236, 244, 252) })
+		-- gifts (with bows) ------------------------------------------------------------
 		local function gift(x, s, body, ribbon)
 			local g = box(root, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(x, H - 10), Size = px(s), BackgroundColor3 = body }, { corner(2) })
 			box(g, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0), Size = UDim2.new(0.2, 0, 1, 0), BackgroundColor3 = ribbon })
-			box(g, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0, 0.4), Size = UDim2.new(1, 0, 0.2, 0), BackgroundColor3 = ribbon })
+			box(g, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0, 0.45), Size = UDim2.new(1, 0, 0.2, 0), BackgroundColor3 = ribbon })
+			box(g, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(0.5, 0, 0, 1), Size = px(s * 0.28), BackgroundColor3 = ribbon }, { round() })
+			box(g, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0.5, 0, 0, 1), Size = px(s * 0.28), BackgroundColor3 = ribbon }, { round() })
 		end
-		gift(W * 0.33, 22, Color3.fromRGB(200, 40, 52), Color3.fromRGB(255, 214, 90))
-		gift(W * 0.37, 16, Color3.fromRGB(50, 130, 220), Color3.fromRGB(255, 255, 255))
-		gift(W * 0.68, 20, Color3.fromRGB(40, 160, 90), Color3.fromRGB(230, 60, 60))
+		gift(W * 0.29, 22, rgbc(200, 40, 52), GOLD)
+		gift(W * 0.33, 16, rgbc(50, 130, 220), WHITE)
+		gift(W * 0.26, 14, rgbc(150, 70, 220), rgbc(255, 230, 120))
+		gift(W * 0.66, 18, rgbc(40, 160, 90), rgbc(240, 70, 70))
 
-		-- snowfall
+		-- string lights across the top ----------------------------------------------------
+		local function swagY(x) return 5 + 11 * math.sin(((x / W) * 8 % 1) * math.pi) end
+		for i = 0, 70 do
+			local x = i / 70 * W
+			box(root, { AnchorPoint = C5, Position = UDim2.fromOffset(x, swagY(x)), Size = px(2), BackgroundColor3 = rgbc(16, 36, 28) }, { round() })
+		end
+		local bulbs = {}
+		for i = 0, 23 do
+			local x = (i + 0.5) / 24 * W
+			local y = swagY(x) + 3
+			local col = lightCols[(i % #lightCols) + 1]
+			local halo = box(root, { AnchorPoint = C5, Position = UDim2.fromOffset(x, y), Size = px(14), BackgroundColor3 = col, BackgroundTransparency = 0.8 }, { round() })
+			local b = box(root, { AnchorPoint = C5, Position = UDim2.fromOffset(x, y), Size = px(5, 7), BackgroundColor3 = col }, { round() })
+			bulbs[i + 1] = { halo = halo, b = b, i = i }
+		end
+
+		-- snowfall: a far layer and a near layer -----------------------------------------
 		local flakes = {}
-		for i = 1, 55 do
-			local d = rnd(0.4, 1)
+		for i = 1, 70 do
+			local near = i > 44
+			local d = near and rnd(0.7, 1) or rnd(0.3, 0.6)
 			flakes[i] = {
-				f = box(root, { AnchorPoint = C5, Size = px(2 + 3.5 * d), BackgroundColor3 = WHITE, BackgroundTransparency = 1 - 0.8 * d }, { round() }),
-				x0 = rnd(0, W), y = rnd(-10, H), vy = 18 + 38 * d, amp = rnd(6, 20), fr = rnd(0.6, 1.4), ph = rnd(0, 6.28),
+				f = box(root, { AnchorPoint = C5, Size = px(near and 3 + 3 * d or 1.5 + 1.5 * d), BackgroundColor3 = WHITE, BackgroundTransparency = near and 1 - 0.85 * d or 0.45 }, { round() }),
+				x0 = rnd(0, W), y = rnd(-10, H), vy = (near and 42 or 16) + 30 * d, amp = (near and 16 or 6) * rnd(0.6, 1.3),
+				fr = rnd(0.6, 1.5), ph = rnd(0, 6.28), d = d,
 			}
 		end
 
 		return function(dt, t)
 			dt = math.min(dt, 0.05)
+
+			for _, b in ipairs(bands) do
+				b.f.Position = UDim2.fromScale(b.cx + 0.03 * math.sin(t * 0.2 + b.ph), b.cy + 0.02 * math.sin(t * 0.3 + b.ph))
+				b.f.Rotation = b.rot + 4 * math.sin(t * 0.25 + b.ph)
+				b.f.Size = UDim2.fromScale(b.w * (1 + 0.08 * math.sin(t * 0.4 + b.ph)), 0.26 + 0.05 * math.sin(t * 0.5 + b.ph * 2))
+			end
 			for _, s in ipairs(stars) do
-				s.f.BackgroundTransparency = 0.3 + 0.6 * (0.5 + 0.5 * math.sin(t * s.sp + s.ph))
+				s.f.BackgroundTransparency = 0.25 + 0.65 * (0.5 + 0.5 * math.sin(t * s.sp + s.ph))
 			end
-			for _, l in ipairs(lights) do
-				l.f.BackgroundTransparency = 0.7 * (0.5 - 0.5 * math.sin(t * 2.4 + l.ph))
+
+			-- sleigh
+			if not flying then
+				nextFly -= dt
+				if nextFly <= 0 then
+					flying, ft = true, 0
+					sleigh.Visible = true
+				end
+			else
+				ft += dt
+				local p = ft / 9
+				if p >= 1 then
+					flying = false
+					sleigh.Visible = false
+					nextFly = rnd(10, 16)
+				else
+					local x = W * (1.12 - 1.3 * p)
+					local y = H * (0.3 - 0.13 * math.sin(p * math.pi))
+					sleigh.Position = UDim2.fromOffset(x, y)
+					sleigh.Rotation = 8 * math.cos(p * math.pi)
+					nextSpark -= dt
+					if nextSpark <= 0 then
+						nextSpark = 0.05
+						local sp = box(root, { AnchorPoint = C5, Position = UDim2.fromOffset(x + 38, y + 6), Size = px(3), BackgroundColor3 = GOLD }, { round() })
+						tween(sp, { Position = UDim2.fromOffset(x + 52 + rnd(-6, 6), y + 22 + rnd(0, 14)), BackgroundTransparency = 1, Size = px(0) }, 0.9, Enum.EasingStyle.Quad)
+						task.delay(0.95, function() sp:Destroy() end)
+					end
+				end
 			end
-			local wind = math.sin(t * 0.3) * 14
+
+			-- cabin windows flicker, chimney smoke rises
+			for _, w in ipairs(windows) do
+				local k = 0.5 + 0.5 * math.sin(t * 6 + w.ph) * math.sin(t * 2.3 + w.ph)
+				w.win.BackgroundColor3 = rgbc(255, 196, 100):Lerp(rgbc(255, 226, 150), k)
+				w.halo.BackgroundTransparency = 0.84 + 0.05 * k
+			end
+			for i, s in ipairs(smoke) do
+				local p = (t * 0.3 + i / #smoke) % 1
+				s.Position = UDim2.fromOffset(cx + 28 + math.sin(t + i) * 5 + p * 16, gy - 86 - p * 56)
+				s.Size = px(5 + p * 15)
+				s.BackgroundTransparency = 0.4 + 0.6 * p
+			end
+
+			for _, s in ipairs(sparkles) do
+				s.f.BackgroundTransparency = 0.7 * (0.5 - 0.5 * math.sin(t * s.sp + s.ph))
+			end
+
+			-- tree lights chase, star pulses
+			for _, l in ipairs(tlights) do
+				l.f.BackgroundTransparency = 0.75 * (0.5 - 0.5 * math.sin(t * 3 - l.idx * 0.7))
+			end
+			if starGlow then
+				local k = 0.5 + 0.5 * math.sin(t * 2)
+				starGlow.Size = px(30 + 10 * k)
+				starGlow.BackgroundTransparency = 0.78 + 0.1 * (1 - k)
+				starBody.Rotation = 45 + 6 * math.sin(t * 1.2)
+			end
+
+			-- string lights
+			for _, b in ipairs(bulbs) do
+				local on = 0.5 + 0.5 * math.sin(t * 3 - b.i * 0.8)
+				b.b.BackgroundTransparency = 0.5 * (1 - on)
+				b.halo.BackgroundTransparency = 0.95 - 0.2 * on
+			end
+
+			-- snow
+			local wind = math.sin(t * 0.3) * 14 + math.max(0, math.sin(t * 0.11)) ^ 3 * 40
 			for _, fl in ipairs(flakes) do
 				fl.y += fl.vy * dt
-				fl.x0 += wind * dt
+				fl.x0 += wind * dt * fl.d
 				if fl.y > H + 6 then fl.y, fl.x0 = -6, rnd(0, W) end
 				if fl.x0 > W + 10 then fl.x0 = -10 elseif fl.x0 < -10 then fl.x0 = W + 10 end
 				fl.f.Position = UDim2.fromOffset(fl.x0 + math.sin(t * fl.fr + fl.ph) * fl.amp, fl.y)
