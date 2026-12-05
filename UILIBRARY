@@ -1151,7 +1151,8 @@ function Nova:CreateWindow(cfg)
 			if not scenes[name] then
 				local group = create("CanvasGroup", {
 					Name = "Scene_" .. name, BackgroundColor3 = WHITE, BorderSizePixel = 0,
-					Size = UDim2.fromScale(1, 1), GroupTransparency = 1, Visible = false, Parent = main,
+					Size = UDim2.fromScale(1, 1), GroupTransparency = 1, Visible = false,
+					ZIndex = 0, Parent = main,   -- ZIndex 0 keeps scenes UNDER the UI
 				}, { corner(10) })
 				scenes[name] = { group = group, t0 = os.clock() }
 				scenes[name].update = sceneBuilders[name](group)
