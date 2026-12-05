@@ -11,7 +11,7 @@ local Nova = (function()
     Elements: Section, Label, Paragraph, Divider, Button, Toggle, Slider,
               Dropdown (Multi optional), Textbox, Keybind, ColorPicker
     Window:   AddTab, Notify, SetTheme, SetVisible, Toggle, SaveConfig, LoadConfig, Destroy
-    Themes:   Nova, Ocean, Rose, Mint, Light  (Nova.ThemeNames)
+    Themes:   Nova, Ocean, Rose, Mint, Amber, Light  (Nova.ThemeNames), plus Nova:SetAccent(Color3)
     Flags:    give an element a Flag = "name" and it is stored in Nova.Flags and saved by SaveConfig
 ]]
 
@@ -29,43 +29,61 @@ local Nova = {
 	_themed = {},
 }
 
-Nova.ThemeNames = { "Nova", "Ocean", "Rose", "Mint", "Light" }
+Nova.ThemeNames = { "Nova", "Ocean", "Rose", "Mint", "Amber", "Light" }
+
+-- Every theme is generated from ONE hue so surfaces, strokes and accents always agree.
+-- Accent2 is an analogous neighbour of Accent (never a clashing complement).
+local function deriveAccent(t, c, dark)
+	local h, sat, val = c:ToHSV()
+	t.Accent = c
+	t.Accent2 = Color3.fromHSV((h + 0.06) % 1, math.clamp(sat * 0.9, 0, 1), val)
+	if dark then
+		t.AccentText = Color3.fromHSV(h, math.min(sat, 0.4), 1)      -- readable tint for text on dark
+		t.AccentBg = Color3.fromHSV(h, math.min(sat, 0.6), 0.3)      -- deep tint for active states
+		t.OnAccent = Color3.fromHSV(h, 0.6, 0.12)                    -- text that sits on Accent
+	else
+		t.AccentText = Color3.fromHSV(h, math.max(sat, 0.7), math.min(val, 0.72))
+		t.AccentBg = Color3.fromHSV(h, 0.16, 1)
+		t.OnAccent = Color3.new(1, 1, 1)
+	end
+end
+
+local function makeTheme(h, dark)
+	local t = { IsDark = dark }
+	local function hsv(sat, val) return Color3.fromHSV(h, sat, val) end
+	if dark then
+		t.Background = hsv(0.30, 0.085)
+		t.Sidebar = hsv(0.30, 0.105)
+		t.Topbar = hsv(0.28, 0.125)
+		t.Element = hsv(0.26, 0.165)
+		t.ElementHover = hsv(0.26, 0.22)
+		t.Stroke = hsv(0.24, 0.28)
+		t.Track = hsv(0.22, 0.34)
+		t.Text = hsv(0.05, 0.96)
+		t.SubText = hsv(0.14, 0.68)
+		deriveAccent(t, hsv(0.62, 1), true)
+	else
+		t.Background = hsv(0.04, 0.95)
+		t.Sidebar = hsv(0.03, 0.975)
+		t.Topbar = hsv(0, 1)
+		t.Element = hsv(0, 1)
+		t.ElementHover = hsv(0.06, 0.93)
+		t.Stroke = hsv(0.08, 0.85)
+		t.Track = hsv(0.08, 0.82)
+		t.Text = hsv(0.40, 0.14)
+		t.SubText = hsv(0.15, 0.45)
+		deriveAccent(t, hsv(0.85, 0.92), false)
+	end
+	return t
+end
+
 Nova.Themes = {
-	Nova = {
-		Background = Color3.fromRGB(14, 14, 20), Topbar = Color3.fromRGB(20, 20, 28),
-		Sidebar = Color3.fromRGB(17, 17, 24), Element = Color3.fromRGB(27, 27, 37),
-		ElementHover = Color3.fromRGB(36, 36, 50), Stroke = Color3.fromRGB(46, 46, 64),
-		Text = Color3.fromRGB(236, 236, 246), SubText = Color3.fromRGB(145, 145, 168),
-		Accent = Color3.fromRGB(124, 92, 255), Accent2 = Color3.fromRGB(70, 180, 255),
-	},
-	Ocean = {
-		Background = Color3.fromRGB(10, 16, 24), Topbar = Color3.fromRGB(14, 22, 32),
-		Sidebar = Color3.fromRGB(12, 19, 28), Element = Color3.fromRGB(20, 30, 44),
-		ElementHover = Color3.fromRGB(28, 42, 60), Stroke = Color3.fromRGB(38, 56, 80),
-		Text = Color3.fromRGB(232, 240, 250), SubText = Color3.fromRGB(140, 160, 185),
-		Accent = Color3.fromRGB(0, 170, 255), Accent2 = Color3.fromRGB(0, 230, 200),
-	},
-	Rose = {
-		Background = Color3.fromRGB(20, 13, 16), Topbar = Color3.fromRGB(28, 18, 22),
-		Sidebar = Color3.fromRGB(24, 15, 19), Element = Color3.fromRGB(36, 24, 29),
-		ElementHover = Color3.fromRGB(48, 31, 38), Stroke = Color3.fromRGB(70, 44, 54),
-		Text = Color3.fromRGB(250, 236, 240), SubText = Color3.fromRGB(185, 145, 158),
-		Accent = Color3.fromRGB(255, 80, 130), Accent2 = Color3.fromRGB(255, 150, 90),
-	},
-	Mint = {
-		Background = Color3.fromRGB(12, 18, 16), Topbar = Color3.fromRGB(17, 26, 23),
-		Sidebar = Color3.fromRGB(14, 21, 19), Element = Color3.fromRGB(22, 34, 30),
-		ElementHover = Color3.fromRGB(30, 47, 41), Stroke = Color3.fromRGB(40, 64, 55),
-		Text = Color3.fromRGB(232, 250, 242), SubText = Color3.fromRGB(140, 180, 160),
-		Accent = Color3.fromRGB(60, 220, 150), Accent2 = Color3.fromRGB(120, 240, 90),
-	},
-	Light = {
-		Background = Color3.fromRGB(240, 241, 247), Topbar = Color3.fromRGB(255, 255, 255),
-		Sidebar = Color3.fromRGB(246, 247, 251), Element = Color3.fromRGB(255, 255, 255),
-		ElementHover = Color3.fromRGB(236, 238, 248), Stroke = Color3.fromRGB(214, 217, 230),
-		Text = Color3.fromRGB(30, 30, 44), SubText = Color3.fromRGB(110, 112, 134),
-		Accent = Color3.fromRGB(108, 80, 245), Accent2 = Color3.fromRGB(60, 160, 245),
-	},
+	Nova = makeTheme(0.73, true),
+	Ocean = makeTheme(0.56, true),
+	Rose = makeTheme(0.95, true),
+	Mint = makeTheme(0.40, true),
+	Amber = makeTheme(0.09, true),
+	Light = makeTheme(0.68, false),
 }
 
 local Theme = Nova.Theme
@@ -280,6 +298,12 @@ local function decode(v)
 	return v
 end
 
+-- recolor the whole UI from any single colour (e.g. a color picker)
+function Nova:SetAccent(c)
+	deriveAccent(Theme, c, Theme.IsDark ~= false)
+	for _, fn in ipairs(Nova._themed) do pcall(fn) end
+end
+
 function Nova:SetTheme(name)
 	if not Nova.Themes[name] then return end
 	applyPreset(name)
@@ -361,7 +385,7 @@ function Nova:CreateWindow(cfg)
 			Text = cfg.Subtitle, TextSize = 12,
 			AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 20),
 			TextTruncate = Enum.TextTruncate.None, Parent = titleHolder,
-		}, "Accent")
+		}, "AccentText")
 	end
 
 	local function topButton(txt, xOff, hoverColor)
@@ -376,7 +400,7 @@ function Nova:CreateWindow(cfg)
 		bind(b, "BackgroundColor3", "Element")
 		bind(b, "TextColor3", "SubText")
 		b.MouseEnter:Connect(function()
-			tween(b, { BackgroundColor3 = hoverColor or Theme.Accent, TextColor3 = Color3.new(1, 1, 1) }, 0.15)
+			tween(b, { BackgroundColor3 = hoverColor or Theme.Accent, TextColor3 = hoverColor and Color3.new(1, 1, 1) or Theme.OnAccent }, 0.15)
 		end)
 		b.MouseLeave:Connect(function()
 			tween(b, { BackgroundColor3 = Theme.Element, TextColor3 = Theme.SubText }, 0.15)
@@ -462,7 +486,7 @@ function Nova:CreateWindow(cfg)
 	-- floating button for touch devices
 	if UIS.TouchEnabled then
 		local fab = create("TextButton", {
-			Text = "N", Font = FONT_BOLD, TextSize = 18, TextColor3 = Color3.new(1, 1, 1),
+			Text = "N", Font = FONT_BOLD, TextSize = 18, TextColor3 = Theme.OnAccent,
 			AutoButtonColor = false, BackgroundColor3 = Color3.new(1, 1, 1),
 			AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0),
 			Size = UDim2.fromOffset(44, 44), Parent = gui,
@@ -592,9 +616,9 @@ function Nova:CreateWindow(cfg)
 
 		themed(function()
 			local on = Window._active == Tab
-			tabBtn.BackgroundColor3 = Theme.Element
+			tabBtn.BackgroundColor3 = Theme.AccentBg
 			tabBtn.BackgroundTransparency = on and 0 or 1
-			tabBtn.TextColor3 = on and Theme.Text or Theme.SubText
+			tabBtn.TextColor3 = on and Theme.AccentText or Theme.SubText
 		end)
 
 		local function select()
@@ -605,7 +629,7 @@ function Nova:CreateWindow(cfg)
 				tween(t._ind, { Size = UDim2.fromOffset(3, 0) }, 0.2)
 			end
 			page.Visible = true
-			tween(tabBtn, { BackgroundTransparency = 0, TextColor3 = Theme.Text }, 0.2)
+			tween(tabBtn, { BackgroundTransparency = 0, BackgroundColor3 = Theme.AccentBg, TextColor3 = Theme.AccentText }, 0.2)
 			tween(indicator, { Size = UDim2.fromOffset(3, 18) }, 0.3, Enum.EasingStyle.Back)
 		end
 		tabBtn.MouseButton1Click:Connect(select)
@@ -633,7 +657,7 @@ function Nova:CreateWindow(cfg)
 			label({
 				Text = string.upper(text), Font = FONT_BOLD, TextSize = 11,
 				Size = UDim2.new(1, 0, 0, 18), Parent = page,
-			}, "Accent")
+			}, "AccentText")
 		end
 
 		function Tab:AddDivider()
@@ -709,12 +733,12 @@ function Nova:CreateWindow(cfg)
 			local click = create("TextButton", {
 				Text = "", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0), Parent = f,
 			})
-			themed(function() track.BackgroundColor3 = state and Theme.Accent or Theme.Stroke end)
+			themed(function() track.BackgroundColor3 = state and Theme.Accent or Theme.Track end)
 
 			local api = {}
 			local function commit(v, fireCb)
 				state = v
-				tween(track, { BackgroundColor3 = state and Theme.Accent or Theme.Stroke }, 0.2)
+				tween(track, { BackgroundColor3 = state and Theme.Accent or Theme.Track }, 0.2)
 				tween(knob, {
 					Position = state and UDim2.new(1, -18, 0.5, 0) or UDim2.new(0, 2, 0.5, 0),
 				}, 0.28, Enum.EasingStyle.Back)
@@ -744,7 +768,7 @@ function Nova:CreateWindow(cfg)
 			local valLabel = label({
 				Font = FONT_BOLD, TextXAlignment = Enum.TextXAlignment.Right,
 				Position = UDim2.new(1, -92, 0, 5), Size = UDim2.fromOffset(80, 20), Parent = f,
-			}, "Accent")
+			}, "AccentText")
 			local hit = create("Frame", {
 				Position = UDim2.fromOffset(12, 28), Size = UDim2.new(1, -24, 0, 20),
 				BackgroundTransparency = 1, Parent = f,
@@ -752,7 +776,7 @@ function Nova:CreateWindow(cfg)
 			local bar = create("Frame", {
 				Position = UDim2.fromOffset(0, 7), Size = UDim2.new(1, 0, 0, 6), Parent = hit,
 			}, { round() })
-			bind(bar, "BackgroundColor3", "Stroke")
+			bind(bar, "BackgroundColor3", "Track")
 			local fill = create("Frame", {
 				Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.new(1, 1, 1), Parent = bar,
 			}, { round() })
@@ -813,7 +837,7 @@ function Nova:CreateWindow(cfg)
 			local current = label({
 				TextXAlignment = Enum.TextXAlignment.Right,
 				Position = UDim2.new(0.45, 0, 0, 0), Size = UDim2.new(0.55, -34, 1, 0), Parent = header,
-			}, "Accent")
+			}, "AccentText")
 			local arrow = label({
 				Text = "v", Font = FONT_BOLD, TextXAlignment = Enum.TextXAlignment.Center,
 				Position = UDim2.new(1, -28, 0, 0), Size = UDim2.fromOffset(20, 34), Parent = header,
@@ -850,7 +874,7 @@ function Nova:CreateWindow(cfg)
 			local function paint()
 				for opt, b in pairs(buttons) do
 					local on = multi and selected[opt] or (not multi and selected == opt)
-					tween(b, { TextColor3 = on and Theme.Accent or Theme.SubText }, 0.12)
+					tween(b, { TextColor3 = on and Theme.AccentText or Theme.SubText }, 0.12)
 				end
 			end
 			local function resize()
@@ -978,7 +1002,7 @@ function Nova:CreateWindow(cfg)
 				Size = UDim2.fromOffset(80, 22), Parent = f,
 			}, { corner(5) })
 			bind(kb, "BackgroundColor3", "Background")
-			bind(kb, "TextColor3", "Accent")
+			bind(kb, "TextColor3", "AccentText")
 			strokeOf(kb, "Stroke", 1)
 
 			local api = {}
@@ -1189,8 +1213,8 @@ Player:AddButton({
 local Visuals = Window:AddTab("Visuals", "V")
 Visuals:AddSection("Look")
 Visuals:AddColorPicker({
-	Name = "Accent Color", Default = Color3.fromRGB(124, 92, 255), Flag = "color",
-	Callback = function(c) print("Picked", c) end,
+	Name = "Accent Color", Default = Nova.Theme.Accent, Flag = "color",
+	Callback = function(c) Nova:SetAccent(c) end,
 })
 Visuals:AddDropdown({
 	Name = "Effects", Options = { "Bloom", "Blur", "Vignette", "Rays" },
